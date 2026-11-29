@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Iterator, Optional
 
 from .fileops import replace_rw, unlink_rw
+from .db import close_sqlite, open_sqlite
 from .settings import app_base_dir
 from . import netguard
 from .storage import same_volume
@@ -396,8 +397,7 @@ class FileIndex:
     def __init__(self, db_path: Path | None = None):
         self.db_path = Path(db_path) if db_path else default_db_path()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(str(self.db_path))
-        self._db.row_factory = sqlite3.Row
+        self._db = open_sqlite(self.db_path, timeout=30.0)
         # cache dopasowania w PAMIĘCI (słowniki po sumach) — dziesiątki tysięcy
         # zapytań SELECT przy matchingu całej kolekcji to minuty; wczytanie
         # indeksu raz i dopasowanie w RAM to sekundy. None => nieaktywny.
@@ -497,7 +497,7 @@ class FileIndex:
     # --- cykl życia ---------------------------------------------------------
 
     def close(self) -> None:
-        self._db.close()
+        close_sqlite(self._db, checkpoint=True)
 
     def __enter__(self) -> "FileIndex":
         return self

@@ -600,6 +600,11 @@ class SuiteWindow(QMainWindow):
             ramdisk.remove(letter=letter, log=self._log, attempts=2)
         except Exception:
             pass
+        try:
+            from ..core.db import close_all_connections
+            close_all_connections(checkpoint=True)
+        except Exception:
+            pass
         super().closeEvent(event)
 
     def _apply_workspace(self, ws: str) -> None:

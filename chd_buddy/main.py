@@ -192,7 +192,18 @@ def main() -> int:
         sys.stderr.flush()
     except Exception:
         pass
-    os._exit(int(rc))
+    import threading
+    from .core.db import run_shutdown_sequence
+
+    run_shutdown_sequence()
+    alive = [t for t in threading.enumerate()
+             if t is not threading.main_thread() and not t.daemon and t.is_alive()]
+    for t in alive:
+        t.join(timeout=1.5)
+    still_alive = [t for t in alive if t.is_alive()]
+    if still_alive:
+        os._exit(int(rc))
+    return int(rc)
 
 
 if __name__ == "__main__":
