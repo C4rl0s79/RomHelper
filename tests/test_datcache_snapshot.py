@@ -1,0 +1,94 @@
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from chd_buddy.core.datcache import (
+    DatParseCache,
+    load_counts,
+    load_report_states,
+    mark_report_states_stale,
+    report_states_stale,
+    save_report_states,
+)
+from chd_buddy.core.datfile import DatGame, DatRom
+from chd_buddy.core.snapshot import load_snapshot, save_snapshot, update_snapshot
+
+
+class TestDatCacheAndSnapshot(unittest.TestCase):
+    def test_parse_cache_roundtrip_and_prune(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            dat_a = root / "a.dat"
+            dat_b = root / "b.dat"
+            dat_a.write_text("a", encoding="utf-8")
+            dat_b.write_text("b", encoding="utf-8")
+            c = DatParseCache(path=root / "cache")
+            games = [DatGame(name="Game A", roms=[DatRom(name="a.bin", size=10, crc="01020304")])]
+            c.put(dat_a, "System A", games)
+            c.put(dat_b, "System B", games)
+            hit = c.get(dat_a)
+            self.assertIsNotNone(hit)
+            self.assertEqual(hit[0], "System A")
+            self.assertEqual(hit[1][0].name, "Game A")
+            c.prune({str(dat_a.resolve())})
+            self.assertIsNotNone(c.get(dat_a))
+            self.assertIsNone(c.get(dat_b))
+
+    def test_report_states_counts_and_stale(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rc = root / "reports"
+            dat_p = root / "sys.dat"
+            dat_p.write_text("x", encoding="utf-8")
+            st_ok = SimpleNamespace(
+                game="G1",
+                rom=SimpleNamespace(name="g1.bin"),
+                state=SimpleNamespace(value="have"),
+                note="",
+            )
+            rep = SimpleNamespace(
+                entry=SimpleNamespace(dat_path=dat_p),
+                statuses=[st_ok],
+            )
+            save_report_states([rep], path=rc)
+            self.assertFalse(report_states_stale(path=rc))
+            saved_at, states = load_report_states(path=rc, known_keys=[str(dat_p.resolve())])
+            self.assertTrue(saved_at)
+            self.assertIn(str(dat_p.resolve()), states)
+            _, counts = load_counts([str(dat_p.resolve())], path=rc)
+            self.assertEqual(counts[str(dat_p.resolve())], (1, 1, 0, 0))
+            mark_report_states_stale(path=rc)
+            self.assertTrue(report_states_stale(path=rc))
+
+    def test_snapshot_save_load_update(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            sp = root / "snap.db"
+            dat_root = root / "dats"
+            rom_root = root / "roms"
+            dat_root.mkdir()
+            rom_root.mkdir()
+            entry = SimpleNamespace(
+                dat_path=dat_root / "s.dat",
+                target_dir=rom_root / "s",
+                name="System S",
+                subdir_per_game=False,
+                store_format="zip",
+                meta={},
+                game_count=3,
+                rom_count=5,
+                cache_sig=(123, 456),
+            )
+            save_snapshot([entry], dat_root, rom_root, skip={"a": True}, path=sp)
+            loaded = load_snapshot(dat_root, rom_root, path=sp)
+            self.assertIsNotNone(loaded)
+            self.assertEqual(len(loaded["entries"]), 1)
+            self.assertEqual(loaded["skip"], {"a": True})
+            update_snapshot(path=sp, skip={"a": False, "b": True})
+            loaded2 = load_snapshot(dat_root, rom_root, path=sp)
+            self.assertEqual(loaded2["skip"], {"a": False, "b": True})
+
+
+if __name__ == "__main__":
+    unittest.main()
