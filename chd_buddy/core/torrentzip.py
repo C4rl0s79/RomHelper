@@ -15,7 +15,9 @@ Reguły formatu:
 from __future__ import annotations
 
 import os
+import ctypes.util
 import struct
+import threading
 import zlib
 from pathlib import Path
 from typing import BinaryIO, Callable, Iterable, Optional, Tuple
@@ -53,12 +55,32 @@ class _ZStream(ctypes.Structure):
 
 
 _ZLIB = None          # ctypes.CDLL albo False (brak)
+_ZLIB_LOCK = threading.Lock()
+
+
+def _configure_zlib_signatures(lib: ctypes.CDLL) -> None:
+    lib.zlibVersion.argtypes = []
+    lib.zlibVersion.restype = ctypes.c_char_p
+    lib.deflateInit2_.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+    ]
+    lib.deflateInit2_.restype = ctypes.c_int
+    lib.deflate.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    lib.deflate.restype = ctypes.c_int
+    lib.deflateEnd.argtypes = [ctypes.c_void_p]
+    lib.deflateEnd.restype = ctypes.c_int
 
 
 def _dll_candidates():
-    # unikalna nazwa modułu: inna `zlib1.dll` już załadowana w procesie (Qt
-    # itp.) nie może zostać podstawiona zamiast naszej
-    names = ("chd_zlib1.dll",)
+    # unikalna nazwa modułu na Windows; na POSIX dodatkowo systemowe libz.so.1 / libz.dylib
+    names = ("chd_zlib1.dll",) if sys.platform == "win32" else ("libchd_zlib.so.1", "libz.so.1")
     dirs = []
     if getattr(sys, "_MEIPASS", None):
         dirs.append(Path(sys._MEIPASS))
@@ -67,26 +89,36 @@ def _dll_candidates():
     dirs.append(Path(__file__).resolve().parent.parent / "bin")
     for d in dirs:
         for n in names:
-            yield d / n
+            yield str(d / n)
+    if sys.platform != "win32":
+        found = ctypes.util.find_library("z")
+        if found:
+            yield found
+        for fallback in ("libz.so.1", "libz.dylib"):
+            yield fallback
 
 
 def classic_zlib():
-    """Klasyczny zlib (ctypes) albo None, gdy niedostępny."""
+    """Klasyczny zlib (ctypes, thread-safe) albo None, gdy niedostępny."""
     global _ZLIB
     if _ZLIB is None:
-        _ZLIB = False
-        for c in _dll_candidates():
-            if not c.is_file():
-                continue
-            try:
-                lib = ctypes.CDLL(str(c))
-                lib.zlibVersion.restype = ctypes.c_char_p
-                if b"ng" in lib.zlibVersion():
-                    continue
-                _ZLIB = lib
-                break
-            except OSError:
-                continue
+        with _ZLIB_LOCK:
+            if _ZLIB is None:
+                loaded = False
+                for c in _dll_candidates():
+                    if ("/" in c or "\\" in c) and not Path(c).is_file():
+                        continue
+                    try:
+                        lib = ctypes.CDLL(c)
+                        _configure_zlib_signatures(lib)
+                        ver = lib.zlibVersion() or b""
+                        if b"ng" in ver.lower():
+                            continue
+                        loaded = lib
+                        break
+                    except OSError:
+                        continue
+                _ZLIB = loaded
     return _ZLIB or None
 
 
@@ -108,6 +140,7 @@ class _ClassicDeflater:
         if r != 0:
             raise OSError(f"deflateInit2 = {r}")
         self._out = ctypes.create_string_buffer(self._OUT)
+        self._closed = False
 
     def _run(self, data: bytes, flush: int) -> bytes:
         s = self._s
@@ -132,11 +165,22 @@ class _ClassicDeflater:
     def compress(self, data: bytes) -> bytes:
         return self._run(data, 0) if data else b""
 
+    def close(self) -> None:
+        if not getattr(self, "_closed", True):
+            self._closed = True
+            self._lib.deflateEnd(ctypes.byref(self._s))
+
     def flush(self) -> bytes:
         try:
             return self._run(b"", 4)
         finally:
-            self._lib.deflateEnd(ctypes.byref(self._s))
+            self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
 
 
 def _deflater():
@@ -262,32 +306,36 @@ def _write_tz(f, items: list, on_progress: Optional[ProgCB],
         usize = 0
         csize = 0
         lab = f"{label}: {name} ({idx}/{total_items})"
-        if isinstance(src, (bytes, bytearray, memoryview)):
-            data = bytes(src)
-            crc = zlib.crc32(data)
-            usize = len(data)
-            out = comp.compress(data) + comp.flush()
-            f.write(out)
-            csize = len(out)
-            if on_progress:
-                on_progress(usize, usize, lab)
-        else:
-            with src() as fin:
-                while True:
-                    buf = fin.read(_CHUNK)
-                    if not buf:
-                        break
-                    crc = zlib.crc32(buf, crc)
-                    usize += len(buf)
-                    out = comp.compress(buf)
-                    if out:
-                        f.write(out)
-                        csize += len(out)
-                    if on_progress:
-                        on_progress(usize, known or 0, lab)
-            out = comp.flush()
-            f.write(out)
-            csize += len(out)
+        try:
+            if isinstance(src, (bytes, bytearray, memoryview)):
+                data = bytes(src)
+                crc = zlib.crc32(data)
+                usize = len(data)
+                out = comp.compress(data) + comp.flush()
+                f.write(out)
+                csize = len(out)
+                if on_progress:
+                    on_progress(usize, usize, lab)
+            else:
+                with src() as fin:
+                    while True:
+                        buf = fin.read(_CHUNK)
+                        if not buf:
+                            break
+                        crc = zlib.crc32(buf, crc)
+                        usize += len(buf)
+                        out = comp.compress(buf)
+                        if out:
+                            f.write(out)
+                            csize += len(out)
+                        if on_progress:
+                            on_progress(usize, known or 0, lab)
+                out = comp.flush()
+                f.write(out)
+                csize += len(out)
+        finally:
+            if hasattr(comp, "close"):
+                comp.close()
         crc &= 0xFFFFFFFF
         end = f.tell()
         zip64 = (usize >= _ZIP64_LIMIT or csize >= _ZIP64_LIMIT

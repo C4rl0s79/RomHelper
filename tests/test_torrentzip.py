@@ -26,6 +26,27 @@ class TestTorrentZip(unittest.TestCase):
             self.assertTrue(out.is_file())
             self.assertEqual(torrentzip_status(out), 1)
 
+    def test_classic_zlib_and_thread_safety(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from chd_buddy.core.torrentzip import classic_zlib
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            libs = list(ex.map(lambda _: classic_zlib(), range(16)))
+        self.assertTrue(all(x is libs[0] for x in libs))
+
+    def test_deflater_closes_on_midstream_error(self):
+        class FailingStream:
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def read(self, n=-1):
+                raise RuntimeError("boom mid-stream")
+
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "fail.zip"
+            with self.assertRaises(RuntimeError):
+                write_torrentzip(out, [("a.bin", lambda: FailingStream())])
+
 
 if __name__ == "__main__":
     unittest.main()

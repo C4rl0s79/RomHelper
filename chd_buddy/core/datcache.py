@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 from .cachedb import CacheDB, default_cache_db_path, resolve_cache_db_path
-from .datfile import DatGame, DatRom, parse_dat_with_header
+from .datfile import DatGame, DatRom, parse_dat, parse_dat_header
 
 CACHE_FILENAME = "chd_buddy_cache.sqlite3"
 CACHE_DIRNAME = "dat_parse_cache"
@@ -293,7 +293,9 @@ class DatParseCache:
         hit = self.get(dat, sig=sig)
         if hit is not None:
             return hit
-        name, games = parse_dat_with_header(dat)
+        hdr = parse_dat_header(dat) or {}
+        name = (hdr.get("name") if isinstance(hdr, dict) else str(hdr)) or Path(dat).stem
+        games = list(parse_dat(dat))
         self.put(dat, name, games, sig=sig)
         return (name, games)
 

@@ -2,20 +2,21 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from chd_buddy.core.fileops import atomic_write_text, copy_file, move_file
+from chd_buddy.core.fileops import atomic_write_text, copy_with_progress, move_with_progress, replace_rw, unlink_rw
 
 
 class TestFileOps(unittest.TestCase):
-    def test_atomic_write_and_backup(self):
+    def test_atomic_write_and_replace(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "cfg.json"
-            atomic_write_text(p, '{"a": 1}', backup=True)
+            atomic_write_text(p, '{"a": 1}')
             self.assertEqual(p.read_text(encoding="utf-8"), '{"a": 1}')
-            atomic_write_text(p, '{"a": 2}', backup=True)
+            src = Path(td) / "cfg_new.json"
+            src.write_text('{"a": 2}', encoding="utf-8")
+            replace_rw(src, p)
             self.assertEqual(p.read_text(encoding="utf-8"), '{"a": 2}')
-            bak = p.with_name(p.name + ".bak")
-            self.assertTrue(bak.is_file())
-            self.assertEqual(bak.read_text(encoding="utf-8"), '{"a": 1}')
+            unlink_rw(p)
+            self.assertFalse(p.exists())
 
     def test_copy_and_move(self):
         with tempfile.TemporaryDirectory() as td:
@@ -23,10 +24,10 @@ class TestFileOps(unittest.TestCase):
             src = root / "src.bin"
             src.write_bytes(b"payload-12345")
             dst_copy = root / "copy.bin"
-            copy_file(src, dst_copy)
+            copy_with_progress(src, dst_copy)
             self.assertEqual(dst_copy.read_bytes(), b"payload-12345")
             dst_move = root / "sub" / "moved.bin"
-            move_file(dst_copy, dst_move)
+            move_with_progress(dst_copy, dst_move)
             self.assertFalse(dst_copy.exists())
             self.assertEqual(dst_move.read_bytes(), b"payload-12345")
 

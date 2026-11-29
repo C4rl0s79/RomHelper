@@ -38,7 +38,67 @@ def _imdisk_exe() -> Optional[str]:
     return str(cand) if cand.is_file() else None
 
 
+_POSIX_PREFIX = "chdbuddy_ram_"
+
+
+def _sanitize_letter(letter: str) -> str:
+    s = "".join(ch for ch in str(letter or "R").upper() if "A" <= ch <= "Z")
+    return s[0] if s else "R"
+
+
+def _sanitize_label(label: str) -> str:
+    s = "".join(ch for ch in str(label or "CHDBuddy") if ch.isalnum() or ch in ("_", "-"))
+    return (s or "CHDBuddy")[:32]
+
+
+def _posix_base_dir() -> Optional[Path]:
+    if os.name == "nt":
+        return None
+    override = os.environ.get("ROMHELPER_RAMDISK_DIR", "").strip()
+    if override:
+        p = Path(override)
+        return p if p.is_dir() else None
+    shm = Path("/dev/shm")
+    return shm if shm.is_dir() else None
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _sweep_dead_posix_sessions(base: Path) -> None:
+    try:
+        for child in base.iterdir():
+            if not child.is_dir() or not child.name.startswith(_POSIX_PREFIX):
+                continue
+            tail = child.name[len(_POSIX_PREFIX):]
+            if not tail.isdigit():
+                continue
+            pid = int(tail)
+            if pid != os.getpid() and not _pid_alive(pid):
+                shutil.rmtree(child, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def _posix_session_dir(base: Path) -> Path:
+    return base / f"{_POSIX_PREFIX}{os.getpid()}"
+
+
 def available() -> bool:
+    if os.name != "nt":
+        base = _posix_base_dir()
+        return base is not None and _writable(base)
     return _imdisk_exe() is not None
 
 
@@ -129,10 +189,15 @@ def _create_elevated(size_gb: int, letter: str, label: str,
             f"JEDNORAZOWY prompt UAC (potem starty są bez pytania).")
     # jeden skrypt: (odłącz zalegŁe RAW) attach + format. `2>$null` — cichy
     # detach gdy nic nie ma. Kod wyjścia liczy Format-Volume.
-    ps = ("$ErrorActionPreference='Stop'; "
-          f"& '{exe}' -D -m {letter}: 2>$null; Start-Sleep -Milliseconds 300; "
+    letter = _sanitize_letter(letter)
+    label = _sanitize_label(label)
+    ps = ("$ErrorActionPreference='Continue'; "
+          f"& '{exe}' -D -m {letter}: 2>$null | Out-Null; Start-Sleep -Milliseconds 300; "
           f"& '{exe}' -a -s {size_gb}G -m {letter}: "
-          f"-p '/fs:ntfs /q /y /v:{label}'; Start-Sleep -Milliseconds 600; "
+          f"-p '/fs:ntfs /q /y /v:{label}' | Out-Null; "
+          "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; "
+          "Start-Sleep -Milliseconds 600; "
+          "$ErrorActionPreference='Stop'; "
           f"Format-Volume -DriveLetter {letter} -FileSystem NTFS "
           f"-NewFileSystemLabel {label} -Confirm:$false -Force | Out-Null")
     _run_elevated_ps(ps)                          # kod wyjścia bywa zwodniczy →
@@ -163,7 +228,15 @@ def active_root() -> Optional[Path]:
     global _ACTIVE
     if _ACTIVE is not None and _ACTIVE.is_dir():
         return _ACTIVE
-    root = Path(f"{_LETTER}:\\")
+    if os.name != "nt":
+        base = _posix_base_dir()
+        if base is not None:
+            sess = _posix_session_dir(base)
+            if _ready(sess):
+                _ACTIVE = sess
+                return sess
+        return None
+    root = Path(f"{_sanitize_letter(_LETTER)}:\\")
     if _ready(root):
         _ACTIVE = root
         return root
@@ -176,8 +249,17 @@ def reuse_if_exists(letter: str = "R") -> Optional[Path]:
     dzięki temu scratch widzi RAM dysk z poprzedniej sesji od razu, nawet zanim
     dokończy się pełne create() w tle."""
     global _ACTIVE, _LETTER
-    _LETTER = letter
-    root = Path(f"{letter}:\\")
+    _LETTER = _sanitize_letter(letter)
+    if os.name != "nt":
+        base = _posix_base_dir()
+        if base is None:
+            return None
+        sess = _posix_session_dir(base)
+        if _ready(sess):
+            _ACTIVE = sess
+            return sess
+        return None
+    root = Path(f"{_LETTER}:\\")
     if _ready(root):
         _ACTIVE = root
         return root
@@ -288,6 +370,26 @@ def create(size_gb: int = 40, letter: str = "R", label: str = "RAMTEMP",
       RAW — po `imdisk -a` formatujemy sami (`Format-Volume`, bez promptów).
     """
     global _ACTIVE, _SIZE_GB, _LETTER
+    letter = _sanitize_letter(letter)
+    label = _sanitize_label(label)
+    _LETTER = letter
+    _SIZE_GB = size_gb
+    if os.name != "nt":
+        base = _posix_base_dir()
+        if base is None or not _writable(base):
+            return None
+        _sweep_dead_posix_sessions(base)
+        sess = _posix_session_dir(base)
+        try:
+            sess.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return None
+        if _ready(sess):
+            _ACTIVE = sess
+            if log:
+                log(f"RAM dysk (tmpfs): gotowy {sess}.")
+            return sess
+        return None
     _LETTER = letter                              # zapamiętaj do remount()
     exe = _imdisk_exe()
     if exe is None:
@@ -412,7 +514,20 @@ def remove(letter: str = "R", log: Optional[LogCB] = None,
     zostawał. Teraz sprawdzamy kod wyniku i istnienie woluminu, ponawiamy z
     krótką przerwą i logujemy wynik (widać, jeśli naprawdę się nie da)."""
     global _ACTIVE
+    prev = _ACTIVE
     _ACTIVE = None
+    if os.name != "nt":
+        target = prev
+        if target is None:
+            base = _posix_base_dir()
+            if base is not None:
+                target = _posix_session_dir(base)
+        if target is not None and target.is_dir() and target.name.startswith(_POSIX_PREFIX):
+            shutil.rmtree(target, ignore_errors=True)
+            if log:
+                log(f"RAM dysk (tmpfs): usunięty {target}.")
+        return
+    letter = _sanitize_letter(letter)
     exe = _imdisk_exe()
     if exe is None:
         return
