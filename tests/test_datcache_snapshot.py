@@ -89,6 +89,33 @@ class TestDatCacheAndSnapshot(unittest.TestCase):
             loaded2 = load_snapshot(dat_root, rom_root, path=sp)
             self.assertEqual(loaded2["skip"], {"a": False, "b": True})
 
+    def test_corrupt_cache_db_auto_recovers(self):
+        from chd_buddy.core.cachedb import CacheDB
+        with tempfile.TemporaryDirectory() as td:
+            bad = Path(td) / "corrupt.sqlite3"
+            bad.write_bytes(b"NOT A VALID SQLITE FILE")
+            db = CacheDB(bad)
+            try:
+                db.set_meta("probe", "ok")
+                self.assertEqual(db.get_meta("probe"), "ok")
+            finally:
+                db.close()
+
+    def test_no_pickle_imports_in_core(self):
+        import ast
+        core_dir = Path(__file__).resolve().parent.parent / "chd_buddy" / "core"
+        offenders = []
+        for py in core_dir.glob("*.py"):
+            tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for a in node.names:
+                        if a.name == "pickle":
+                            offenders.append(py.name)
+                elif isinstance(node, ast.ImportFrom) and node.module == "pickle":
+                    offenders.append(py.name)
+        self.assertEqual(offenders, [], f"pickle still imported in: {offenders}")
+
 
 if __name__ == "__main__":
     unittest.main()

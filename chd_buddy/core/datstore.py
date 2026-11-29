@@ -400,34 +400,30 @@ class DatStore:
         return out
 
     def _sha1_cache_path(self) -> Path:
-        from .datcache import cache_dir
-        return cache_dir() / "dat_sha1_cache.pkl"
+        from .cachedb import default_cache_db_path
+        return default_cache_db_path()
 
     def _load_sha1_cache(self) -> dict:
-        import pickle
+        from .cachedb import CacheDB
         try:
-            with open(self._sha1_cache_path(), "rb") as f:
-                blob = pickle.load(f)
-            if isinstance(blob, dict) and blob.get("version") == 1:
-                return blob.get("hashes", {})
-        except (OSError, pickle.PickleError, EOFError, AttributeError):
-            pass
-        return {}
+            db = CacheDB(self._sha1_cache_path())
+            try:
+                return db.load_dat_set_hashes()
+            finally:
+                db.close()
+        except Exception:
+            return {}
 
     def _save_sha1_cache(self, hashes: dict, present: set[str]) -> None:
-        import pickle
-        hashes = {k: v for k, v in hashes.items() if k in present}   # prune
-        p = self._sha1_cache_path()
-        from .datcache import _drop_tmp, _tmp_for
-        tmp = _tmp_for(p)
+        from .cachedb import CacheDB
         try:
-            p.parent.mkdir(parents=True, exist_ok=True)
-            with open(tmp, "wb") as f:
-                pickle.dump({"version": 1, "hashes": hashes}, f,
-                            protocol=pickle.HIGHEST_PROTOCOL)
-            os.replace(tmp, p)
-        except (OSError, pickle.PickleError):
-            _drop_tmp(tmp)
+            db = CacheDB(self._sha1_cache_path())
+            try:
+                db.save_dat_set_hashes(hashes, present)
+            finally:
+                db.close()
+        except Exception:
+            pass
 
     def _dedupe_collisions(self, files: list[Path], log,
                            sizes: dict[Path, int] | None = None,
