@@ -13,6 +13,7 @@ Reguły formatu:
 - komentarz końcowy `TORRENTZIPPED-XXXXXXXX` = CRC32 katalogu centralnego.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import ctypes.util
@@ -179,8 +180,8 @@ class _ClassicDeflater:
     def __del__(self) -> None:
         try:
             self.close()
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.torrentzip._ClassicDeflater.__del__', _exc)
 
 
 def _deflater():

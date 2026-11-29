@@ -1,5 +1,6 @@
 """Mixin metod sprzątających katalogi docelowe i pakujących nieznane pliki."""
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 from pathlib import Path
@@ -51,8 +52,8 @@ class CleanupMixin:
             self.index.remove_path(src)
             try:
                 self.index.reindex_archive(dst)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.rebuild_cleanup.CleanupMixin._repack_unknown_only', _exc)
             self.stats.repacked += 1
             self._moved_to_tosort.add(os.path.normcase(str(dst)))
             return True
@@ -61,8 +62,8 @@ class CleanupMixin:
             self._log(f"BŁĄD przepakowania {src}: {e}")
             try:
                 tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.rebuild_cleanup.CleanupMixin._repack_unknown_only', _exc)
             return False
         finally:
             self._detail_clear()

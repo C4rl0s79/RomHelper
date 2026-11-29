@@ -1,5 +1,6 @@
 """Funkcje pomocnicze i struktury danych dla `rebuilder.py`."""
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import re
@@ -93,8 +94,8 @@ def _arc_game_sig(entry, game_name: str, names: bool = False) -> str:
         cache = {}
         try:
             entry._arc_sig = cache
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.rebuild_helpers._arc_game_sig', _exc)
     ck = (game_name, names)
     sig = cache.get(ck)
     if sig is None:

@@ -9,6 +9,7 @@ Kluczowe różnice względem naiwnego podejścia:
 - Obsługa anulowania przez terminate()/kill() na uchwycie procesu.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import re
@@ -170,8 +171,8 @@ class CHDMan:
     def _terminate(proc: subprocess.Popen) -> None:
         try:
             proc.terminate()
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.chdman.CHDMan._terminate', _exc)
 
     # --- Polecenia informacyjne -------------------------------------------
 
@@ -180,8 +181,8 @@ class CHDMan:
         info = parse_info(res.stdout, path)
         try:
             info.file_bytes = path.stat().st_size
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.chdman.CHDMan.info', _exc)
         if not res.ok and not info.version:
             info.raw_info = (res.stdout or "") + (res.stderr or "")
         return info

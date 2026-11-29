@@ -6,6 +6,7 @@ Zasada programu: gdy symlinku NIE DA SIĘ utworzyć — NIC nie kopiujemy w zami
 (żadnych duplikatów zapychających dysk), miejsce po prostu zostaje puste.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import sys
@@ -51,8 +52,8 @@ def can_symlink(probe_dir: Path | None = None) -> bool:
             try:
                 if p.is_symlink() or p.exists():
                     os.unlink(p)
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.elevate.can_symlink', _exc)
     return ok
 
 

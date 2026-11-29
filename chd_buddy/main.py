@@ -5,6 +5,7 @@ Można uruchomić na dwa sposoby:
   * bezpośrednio plikiem:    py main.py     (obsłużone bootstrapem niżej)
 """
 from __future__ import annotations
+from .core.diag import log_suppressed
 
 import os
 import sys
@@ -64,8 +65,8 @@ def _install_crash_handlers() -> None:
         try:
             with open(path, "a", encoding="utf-8", errors="replace") as f:
                 f.write(f"\n--- wyjątek {datetime.datetime.now():%H:%M:%S} ---\n{msg}\n")
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('main._install_crash_handlers._hook', _exc)
         sys.stderr.write(msg)
         try:  # pokaż okno, jeśli aplikacja Qt jeszcze żyje
             from PySide6.QtWidgets import QApplication, QMessageBox
@@ -74,8 +75,8 @@ def _install_crash_handlers() -> None:
                 QMessageBox.critical(
                     None, "CHD Buddy — błąd",
                     f"Wystąpił błąd:\n\n{exc}\n\nSzczegóły zapisano w:\n{path}")
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('main._install_crash_handlers._hook', _exc)
 
     sys.excepthook = _hook
 
@@ -87,8 +88,8 @@ def _install_crash_handlers() -> None:
             _hook(args.exc_type, args.exc_value, args.exc_traceback)
 
         threading.excepthook = _thook
-    except Exception:
-        pass
+    except Exception as _exc:
+        log_suppressed('main._install_crash_handlers', _exc)
 
 
 def _maybe_elevate(settings) -> bool:
@@ -129,8 +130,8 @@ def _sweep_stale_mei() -> None:
             continue
         try:
             shutil.rmtree(d)           # zablokowany (żywa instancja) → wyjątek → skip
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('main._sweep_stale_mei', _exc)
 
 
 def main() -> int:
@@ -140,8 +141,8 @@ def main() -> int:
 
     try:
         _sweep_stale_mei()             # posprzątaj zaległe _MEI z poprzednich sesji
-    except Exception:
-        pass
+    except Exception as _exc:
+        log_suppressed('main.main', _exc)
 
     settings = Settings.load()
     # Język UI wg ustawień (polski = domyślny, brak tłumaczenia = fallback PL).
@@ -165,8 +166,8 @@ def main() -> int:
             with open(_crash_log_path(), "a", encoding="utf-8",
                       errors="replace") as f:
                 f.write(f"[Qt] {message}\n")
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('main.main._qt_msg', _exc)
 
     qInstallMessageHandler(_qt_msg)
 
@@ -190,8 +191,8 @@ def main() -> int:
     try:
         sys.stdout.flush()
         sys.stderr.flush()
-    except Exception:
-        pass
+    except Exception as _exc:
+        log_suppressed('main.main', _exc)
     import threading
     from .core.db import run_shutdown_sequence
 

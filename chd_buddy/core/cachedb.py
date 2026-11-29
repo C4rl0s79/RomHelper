@@ -5,6 +5,7 @@ JSON (kompresowanym `zlib`) w SQLite z trybem WAL i automatyczną odbudową
 w razie uszkodzenia pliku bazy.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import json
 import os
@@ -98,8 +99,8 @@ def _remove_corrupt_files(db_path: Path) -> None:
         cand = Path(str(db_path) + suffix)
         try:
             cand.unlink(missing_ok=True)
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.cachedb._remove_corrupt_files', _exc)
 
 
 class CacheDB:

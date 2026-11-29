@@ -14,6 +14,7 @@ Każda konwersja jest WERYFIKOWANA przed usunięciem źródła:
 Źródło jest kasowane dopiero po udanej weryfikacji (atomowa podmiana tmp).
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import re
@@ -310,8 +311,8 @@ def convert_reports(reports, rules_fn, tools: dict, index=None, *,
                 unlink_rw(f)
                 if index is not None:
                     index.remove_path(f)
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.convert.convert_reports', _exc)
         # PUSTE PODKATALOGI po zabraniu źródeł — dla KAŻDEJ platformy, także gier
         # JEDNOPLIKOWYCH w układzie <gra>/<gra>.iso (PSP, GC/Wii RVZ…). Dawniej
         # kasowaliśmy tylko `deferred_dirs`, które wypełniał gate `n_roms > 1`, więc
@@ -324,8 +325,8 @@ def convert_reports(reports, rules_fn, tools: dict, index=None, *,
             try:
                 d.rmdir()          # tylko puste — inaczej cicho odpada
                 log(f"USUNIĘTO pusty katalog źródła: {d}")
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.convert.convert_reports', _exc)
     return st
 
 
@@ -566,8 +567,8 @@ def _purge_redundant_tosort_tracks(game, index, del_prefixes, needed_sha1,
                 if any(os.path.normcase(ap).startswith(dp)
                        for dp in del_prefixes):
                     candidate_archives.add(ap)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.convert._purge_redundant_tosort_tracks', _exc)
     # skasuj archiwum tylko gdy ŻADEN jego członek nie jest potrzebny
     # niezaspokojonej grze (po SHA-1 albo CRC+rozmiar).
     for ap in candidate_archives:
@@ -618,8 +619,8 @@ def _purge_redundant_tosort_tracks(game, index, del_prefixes, needed_sha1,
             if not os.listdir(d):
                 os.rmdir(d)
                 log(f"KASUJ pusty podkatalog ToSort: {d}")
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.convert._purge_redundant_tosort_tracks', _exc)
     return n
 
 
@@ -759,8 +760,8 @@ def _relink_verified_duplicate(child: Path, parent: Path, prof, index,
         if is_link(child):
             try:
                 remove_link(child)                 # już link → odśwież cel
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.convert._relink_verified_duplicate', _exc)
         else:
             # ZWERYFIKOWANY duplikat: kasujemy błędną fizyczną kopię dziecka
             try:
@@ -789,8 +790,8 @@ def _relink_verified_duplicate(child: Path, parent: Path, prof, index,
                 if row is not None and row["sha1"]:
                     index.record_file(child, row["crc32"], row["md5"],
                                       row["sha1"])
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.convert._relink_verified_duplicate', _exc)
     log(f"  RELINK(dziecko) {child.name} -> {parent} "
         f"(skasowano błędną fizyczną kopię)")
     return True
@@ -804,8 +805,8 @@ def _rmdir_if_empty(d: Path, log: LogCB = lambda m: None) -> None:
     try:
         d.rmdir()
         log(f"  KASUJ pusty katalog gry: {d}")
-    except OSError:
-        pass
+    except OSError as _exc:
+        log_suppressed('core.convert._rmdir_if_empty', _exc)
 
 
 def _defer_or_purge_game_sources(sts, shared_srcs, deferred, index, dry_run,
@@ -1693,8 +1694,8 @@ def purge_source_files(paths, index=None, log: LogCB = lambda m: None,
             n += 1
             pd = Path(p).parent
             parents[os.path.normcase(str(pd))] = pd
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.convert.purge_source_files', _exc)
     # opustoszałe podkatalogi `<gra>\` po zabraniu wszystkich (także współdzielonych)
     # torów — teraz mogą być już puste; rmdir cicho odpada gdy coś zostało.
     for pd in parents.values():
@@ -1761,8 +1762,8 @@ def _try_disc_archive_chd(entry, game, archive, tools, index, log, st, detail,
                     index.set_data_sha1(final, prof)
                     if pkey is not None:
                         final_by_profile[pkey] = final
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.convert._try_disc_archive_chd', _exc)
         if on_converted is not None:
             on_converted(final)
         st.converted += 1
@@ -1862,8 +1863,8 @@ def _conv_build_phase(job, tools, log, detail, slot=None):
             tools = dict(tools)
             tools["settings"] = _dc.replace(tools["settings"], threads=_nth)
             log(f"  kompresja: {_nth} wątków (trwa {_act} kompresji naraz)")
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.convert._conv_build_phase', _exc)
     if _use_slot:
         def _dtl(d, t, txt):
             slot(_sidx, d, t, txt)
@@ -2327,13 +2328,13 @@ def _convert_one(files, target_dir, base, fmt, subdir, n_roms, tools, index,
                     unlink_rw(f)
                     if index is not None:
                         index.remove_path(f)
-                except OSError:
-                    pass
+                except OSError as _exc:
+                    log_suppressed('core.convert._convert_one', _exc)
             if subdir and n_roms > 1:
                 try:
                     (target_dir / base).rmdir()
-                except OSError:
-                    pass
+                except OSError as _exc:
+                    log_suppressed('core.convert._convert_one', _exc)
         if index is not None:
             try:
                 if str(final).lower().endswith((".zip", ".7z")):
@@ -2348,8 +2349,8 @@ def _convert_one(files, target_dir, base, fmt, subdir, n_roms, tools, index,
                     index.record_file(final, crc, md5, sha1)
                     if data_sha1:
                         index.set_data_sha1(final, data_sha1)
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.convert._convert_one', _exc)
         # zgłoś NOWĄ ścieżkę kanoniczną — inaczej faza sprzątania uznałaby
         # świeży CHD/RVZ/ZIP za nieznany i wrzuciła go do ToSort
         if on_converted is not None:
@@ -2360,8 +2361,7 @@ def _convert_one(files, target_dir, base, fmt, subdir, n_roms, tools, index,
         if synth_cue is not None:
             try:
                 synth_cue.unlink(missing_ok=True)   # nasz tymczasowy cue
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.convert._convert_one', _exc)
         _sh.rmtree(work, ignore_errors=True)
-
 

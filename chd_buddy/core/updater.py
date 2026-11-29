@@ -8,6 +8,7 @@ Archiwa .7z/SFX wymagają 7-Zipa w PATH; `preserve` chroni configi/save'y.
 Wymaga: pip install requests.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import fnmatch
 import json
@@ -111,8 +112,8 @@ def load_versions() -> dict:
     if p.exists():
         try:
             return json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as _exc:
+            log_suppressed('core.updater.load_versions', _exc)
     return {}
 
 

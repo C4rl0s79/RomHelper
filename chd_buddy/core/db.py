@@ -8,6 +8,7 @@ przez `open_sqlite()`, co gwarantuje:
     + zamknięcie przy kończeniu procesu (zamiast twardego `os._exit`).
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import atexit
 import sqlite3
@@ -54,9 +55,9 @@ def open_sqlite(
         con.execute("PRAGMA synchronous=NORMAL")
         con.execute(f"PRAGMA busy_timeout={int(busy_timeout_ms)}")
         con.execute("PRAGMA temp_store=MEMORY")
-    except sqlite3.Error:
+    except sqlite3.Error as _exc:
         # Np. dla trybu tylko do odczytu lub bazy tymczasowej
-        pass
+        log_suppressed('core.db.open_sqlite', _exc)
     with _LOCK:
         _CONNECTIONS.add(con)
     return con
@@ -70,11 +71,11 @@ def close_sqlite(con: sqlite3.Connection | None, *, checkpoint: bool = True) -> 
         if checkpoint:
             try:
                 con.execute("PRAGMA wal_checkpoint(PASSIVE)")
-            except sqlite3.Error:
-                pass
+            except sqlite3.Error as _exc:
+                log_suppressed('core.db.close_sqlite', _exc)
         con.close()
-    except sqlite3.Error:
-        pass
+    except sqlite3.Error as _exc:
+        log_suppressed('core.db.close_sqlite', _exc)
     finally:
         with _LOCK:
             _CONNECTIONS.discard(con)  # type: ignore[arg-type]
@@ -109,8 +110,8 @@ def run_shutdown_sequence() -> None:
     for fn in reversed(hooks):
         try:
             fn()
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.db.run_shutdown_sequence', _exc)
     close_all_connections(checkpoint=True)
 
 

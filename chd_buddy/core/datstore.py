@@ -22,6 +22,7 @@ Priorytet w obrębie platformy (od najważniejszego):
    tłumaczenia) linkują z niego.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import json
 import os
@@ -125,8 +126,8 @@ def _sidecar_meta(dat: Path, cache: dict) -> dict:
                     continue
                 if isinstance(data, dict) and data.get("datName"):
                     by_name[data["datName"]] = data
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.datstore._sidecar_meta', _exc)
         cache[key] = by_name
     return cache[key].get(dat.name, {})
 
@@ -307,8 +308,8 @@ class DatStore:
                 line = line.strip()
                 if line and not line.startswith("#"):
                     out.append(line.lower())
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.datstore.DatStore._manual_priority', _exc)
         return out
 
     def _top_tier(self, p: Path) -> str:
@@ -422,8 +423,8 @@ class DatStore:
                 db.save_dat_set_hashes(hashes, present)
             finally:
                 db.close()
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.datstore.DatStore._save_sha1_cache', _exc)
 
     def _dedupe_collisions(self, files: list[Path], log,
                            sizes: dict[Path, int] | None = None,

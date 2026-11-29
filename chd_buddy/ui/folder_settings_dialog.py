@@ -6,6 +6,7 @@ Zapis do _reguly.json pod kluczem = ścieżka katalogu względem dat_root
 (albo "*" dla ustawień globalnych/korzenia).
 """
 from __future__ import annotations
+from ..core.diag import log_suppressed
 
 from pathlib import Path
 
@@ -122,8 +123,8 @@ class FolderSettingsDialog(QDialog):
                 if isinstance(data, dict):
                     return dict(data.get(self.folder_key, {})
                                 or data.get(self.folder_key.lower(), {}))
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError) as _exc:
+                log_suppressed('ui.folder_settings_dialog.FolderSettingsDialog._raw_rule', _exc)
         return {}
 
     @staticmethod

@@ -4,11 +4,13 @@ Wszystkie symbole są re-eksportowane w `fileindex.py` dla zachowania pełnej
 kompatybilności wstecznej API.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import hashlib
 import os
 import stat as stat_mod
 import zlib
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, Optional
 
@@ -108,8 +110,8 @@ def unlink_tracked(path, index=None) -> bool:
     if index is not None:
         try:
             index.remove_path(path)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.fileindex_scan.unlink_tracked', _exc)
     return gone_now
 
 

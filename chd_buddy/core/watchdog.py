@@ -8,6 +8,7 @@ obserwowane z boku: każde zdarzenie (log, pasek) „dotyka" strażnika; gdy prz
 a linie trafiają do pliku logu, więc widać, co trzeba poprawić.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import sys
@@ -35,8 +36,8 @@ def _hint(frame) -> str:
         try:
             if hasattr(v, "keys") and "path" in v.keys():
                 return f"{k}={v['path']}"
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.watchdog._hint', _exc)
     return ""
 
 
@@ -111,5 +112,5 @@ class StallWatch:
                    + (" | ".join(where[:3]) if where else "(poza kodem programu)"))
             try:
                 self._emit(msg)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.watchdog.StallWatch._loop', _exc)

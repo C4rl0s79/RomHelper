@@ -13,6 +13,7 @@ Dostarcza:
 V1: gry JEDNOPLIKOWE (kartridż / 1 CHD). Wieloplikowe (MSU-1, płyty) — później.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import json
 import os
@@ -453,16 +454,16 @@ def apply_substitution(
             if index is not None:
                 try:
                     index.remove_path(form)
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    log_suppressed('core.translations.apply_substitution', _exc)
             rollback.append(("copy", dest, form))   # odtwórz z zachowanej kopii
         else:
             replace_rw(form, dest)
             if index is not None:
                 try:
                     index.rename(form, dest)
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    log_suppressed('core.translations.apply_substitution', _exc)
             rollback.append(("move", dest, form))
     # 2) slot ← wariant
     verb = {"link": "->", "pack": "<= spakowany", "extract": "<= wypakowany z",
@@ -511,8 +512,8 @@ def apply_substitution(
                     if index is not None:
                         try:
                             index.rename(dsrc, form)
-                        except Exception:
-                            pass
+                        except Exception as _exc:
+                            log_suppressed('core.translations.apply_substitution', _exc)
                 else:                            # "copy" — oryginał był duplikatem
                     import shutil as _sh
                     _sh.copy2(dsrc, form)
@@ -526,8 +527,8 @@ def apply_substitution(
             # tylko dla realnego symlinku (reparse point).
             if is_link(slot):
                 index.mark_link(slot)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.translations.apply_substitution', _exc)
     return True
 
 
@@ -579,6 +580,6 @@ def restore_original(canonical: Path, preserve_dir: Path, *, game_name: str = ""
         if index is not None:
             try:
                 index.rename(src, form)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.translations.restore_original', _exc)
     return True

@@ -12,6 +12,7 @@ Wszystkie operacje chodzą w QThreadPool (GUI nie zamiera); FileIndex
 Klasyczne narzędzie CHD otwiera się z menu jako osobne okno.
 """
 from __future__ import annotations
+from ..core.diag import log_suppressed
 
 import os
 import sys
@@ -191,8 +192,8 @@ class SuiteWindow(QMainWindow, ToolsTabsMixin):
                         break
                     try:
                         e.load()
-                    except Exception:
-                        pass            # zadanie doczyta / zgłosi samo
+                    except Exception as _exc:
+                        log_suppressed('ui.suite_window.SuiteWindow._start_games_loader.run', _exc)            # zadanie doczyta / zgłosi samo
                     # zamroź PO KAŻDYM DAT-cie (jak discover): bez tego pełne
                     # GC przeglądało rosnącą stertę milionów obiektów przy
                     # każdym kolejnym — 340 s zamiast kilku (pomiar 03.10)
@@ -257,8 +258,8 @@ class SuiteWindow(QMainWindow, ToolsTabsMixin):
         try:
             from PySide6.QtCore import QByteArray
             self.restoreGeometry(QByteArray.fromBase64(g.encode("ascii")))
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('ui.suite_window.SuiteWindow._restore_geometry', _exc)
 
     def _collapsed_group_keys(self) -> list[str]:
         """Klucze grup-katalogów, które są ZWINIĘTE w drzewie DAT-ów."""
@@ -285,8 +286,8 @@ class SuiteWindow(QMainWindow, ToolsTabsMixin):
         try:
             self.settings.ui_collapsed_groups = self._collapsed_group_keys()
             self.settings.save()
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('ui.suite_window.SuiteWindow._on_group_toggle', _exc)
 
     def closeEvent(self, event) -> None:
         self._closing = True             # wątek doczytywania gier DAT-ów: stop
@@ -296,8 +297,8 @@ class SuiteWindow(QMainWindow, ToolsTabsMixin):
                 self.saveGeometry().toBase64()).decode("ascii")
             self.settings.ui_collapsed_groups = self._collapsed_group_keys()
             self.settings.save()
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('ui.suite_window.SuiteWindow.closeEvent', _exc)
         # DOMKNIĘCIE PRACY W TLE przed wyjściem. Zamknięcie okna gdy wątek/
         # podproces (skan/konwersja/chdman) WCIĄŻ działa = proces kończy się
         # „nieczysto" i bootloader PyInstaller nie może skasować katalogu
@@ -327,20 +328,20 @@ class SuiteWindow(QMainWindow, ToolsTabsMixin):
             mei = getattr(sys, "_MEIPASS", "")
             if mei:
                 self._log(f"Zamykanie: katalog tymczasowy build (_MEI): {mei}")
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('ui.suite_window.SuiteWindow.closeEvent', _exc)
         # usuń ulotny RAM dysk przy zamknięciu (dane tymczasowe znikają z nim)
         try:
             from ..core import ramdisk
             letter = (self.settings.ramdisk_letter or "R")[:1]
             ramdisk.remove(letter=letter, log=self._log, attempts=2)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('ui.suite_window.SuiteWindow.closeEvent', _exc)
         try:
             from ..core.db import close_all_connections
             close_all_connections(checkpoint=True)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('ui.suite_window.SuiteWindow.closeEvent', _exc)
         super().closeEvent(event)
 
     def _apply_workspace(self, ws: str) -> None:
@@ -390,8 +391,8 @@ class SuiteWindow(QMainWindow, ToolsTabsMixin):
             try:
                 fh.write("".join(f"{t:%H:%M:%S}  {m}\n" for t, m in buf))
                 fh.flush()
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError) as _exc:
+                log_suppressed('ui.suite_window.SuiteWindow._flush_log', _exc)
 
     def _open_log_file(self, title: str) -> None:
         """Otwiera NOWY, datowany plik logu dla operacji (osobny dla skanu i dla
@@ -425,8 +426,8 @@ class SuiteWindow(QMainWindow, ToolsTabsMixin):
         if fh is not None:
             try:
                 fh.close()
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('ui.suite_window.SuiteWindow._close_log_file', _exc)
         self._logf = None
 
     def _export_lists(self) -> None:
@@ -2780,8 +2781,8 @@ class SuiteWindow(QMainWindow, ToolsTabsMixin):
             for i in range(4):
                 item.setText(i + 1, str(cnt[i]))
             self._paint_dat_item(item, cnt[1], cnt[2], cnt[3], skip)
-        except RuntimeError:
-            pass                           # pozycja drzewa już usunięta
+        except RuntimeError as _exc:
+            log_suppressed('ui.suite_window.SuiteWindow._on_live_game', _exc)                           # pozycja drzewa już usunięta
         finally:
             self._filling = _prev
 
@@ -2964,8 +2965,8 @@ class SuiteWindow(QMainWindow, ToolsTabsMixin):
         try:
             from ..core.snapshot import update_snapshot
             update_snapshot(skip={k: skip})
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('ui.suite_window.SuiteWindow._on_tree_item_changed', _exc)
         col = QColor(150, 150, 150) if skip else QColor()
         _prev, self._filling = self._filling, True     # kolor ≠ kliknięcie
         try:

@@ -1,5 +1,6 @@
 """Cache sparsowanych DAT-ów i stanów raportu oparty o bazę SQLite (`cachedb.py`)."""
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 from datetime import datetime
@@ -36,8 +37,8 @@ def _tmp_for(dst: Path) -> Path:
 def _drop_tmp(tmp: Path) -> None:
     try:
         tmp.unlink(missing_ok=True)
-    except OSError:
-        pass
+    except OSError as _exc:
+        log_suppressed('core.datcache._drop_tmp', _exc)
 
 
 def _serialize_games(games: list[DatGame]) -> list[dict]:

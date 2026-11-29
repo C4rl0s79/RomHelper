@@ -3,6 +3,7 @@
 Wydzielone z `convert.py` z pełnym re-eksportem symboli dla kompatybilności API.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import re
@@ -233,8 +234,8 @@ def _repack_tz_in_ram(zip_path: Path, acc: set, *, log: LogCB,
     except OSError as e:
         try:
             unlink_rw(tmp)
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.convert_formats._repack_tz_in_ram', _exc)
         return ConvertResult(False, message=f"repack ZIP {zip_path.name}: {e}")
     log(f"  ZIP przepakowany → TorrentZip: {zip_path.name}")
     return ConvertResult(True, dst=zip_path, sums=_data_sums(new), tz=1)

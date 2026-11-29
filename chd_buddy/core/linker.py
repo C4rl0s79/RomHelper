@@ -13,6 +13,7 @@ jako administrator) — brak uprawnień zgłaszamy czytelnie jako
 LinkPrivilegeError zamiast tajemniczego WinError 1314.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 from dataclasses import dataclass
@@ -169,8 +170,8 @@ def replace_with_hardlink(path: Path, target: Path) -> Optional[OSError]:
     except OSError as e:
         try:
             unlink_rw(tmp)
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.linker.replace_with_hardlink', _exc)
         return e
 
 
@@ -211,8 +212,8 @@ def relink_twins(path, twins, index=None, log: Optional[LogCB] = None) -> int:
         if index is not None:
             try:
                 index.record_hardlink(t, path)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.linker.relink_twins', _exc)
         if log:
             log(f"  hardlink przepięty na nowy plik: {t}")
     return n
@@ -245,8 +246,8 @@ def remove_broken_links(roots, index=None, log: Optional[LogCB] = None,
         if index is not None:
             try:
                 index.remove_path(p)
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.linker.remove_broken_links._drop', _exc)
         removed += 1
         if log:
             log(f"USUNIĘTO zerwany link: {p}")
@@ -314,8 +315,8 @@ def remove_broken_links(roots, index=None, log: Optional[LogCB] = None,
                     if index is not None:
                         try:
                             index.remove_path(p)
-                        except Exception:
-                            pass
+                        except Exception as _exc:
+                            log_suppressed('core.linker.remove_broken_links', _exc)
                     if log:
                         log(f"USUNIĘTO zerwany link: {p}")
                 elif kind == "hard":
@@ -323,8 +324,8 @@ def remove_broken_links(roots, index=None, log: Optional[LogCB] = None,
                     try:
                         index.remove_path(p)          # wpis symlinku precz
                         index.record_hardlink(p, info)  # hardlink z danymi celu
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        log_suppressed('core.linker.remove_broken_links', _exc)
                     if log:
                         log(f"ZAMIENIONO symlink → hardlink: {p}")
                 elif kind == "error" and log:
@@ -458,5 +459,4 @@ def mirror_tree(
             stats.created += 1
 
     return stats
-
 

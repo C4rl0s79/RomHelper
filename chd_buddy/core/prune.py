@@ -12,6 +12,7 @@
   (układ ES) to nie śmieć.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import threading
@@ -73,15 +74,15 @@ def purge_orphan_descriptors(index, roots: Iterable, *, log: LogCB = lambda m: N
                 continue
             try:
                 unlink_rw(p)
-            except FileNotFoundError:
-                pass
+            except FileNotFoundError as _exc:
+                log_suppressed('core.prune.purge_orphan_descriptors', _exc)
             except OSError as e:
                 log(f"  nie skasowano {p}: {e}")
                 continue
             try:
                 index.remove_path(p)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.prune.purge_orphan_descriptors', _exc)
             log(f"KASUJ z ToSort (opis ścieżek bez torów): {p}")
             n += 1
     return n

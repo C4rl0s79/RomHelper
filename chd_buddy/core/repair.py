@@ -15,6 +15,7 @@ Kolejność (katalog po katalogu, z góry na dół):
 Na końcu RAZ: dedup (dziecko→rodzic), porządki w ToSort, sieroty → ToSort.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 from dataclasses import dataclass, field
@@ -213,8 +214,8 @@ def repair_collection(opts: RepairOptions, settings, entries, idx, *,
         roms = {x.rom.name.lower(): x.state for x in rb._statuses_of(rep, game)}
         try:
             on_game(str(Path(os.path.abspath(entry.dat_path))), game, roms)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.repair.repair_collection._emit_game', _exc)
 
     _rep_by_entry: dict = {id(r.entry): r for r in reports}
     rb.on_game_fixed = _emit_game
@@ -369,8 +370,8 @@ def repair_collection(opts: RepairOptions, settings, entries, idx, *,
             try:
                 from .datcache import states_from_reports
                 on_reload(states_from_reports(reports))   # wątek naprawy, nie okna
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.repair.repair_collection', _exc)
     done_reports: list = []
     # (platforma, odcisk) → plik finalny, WSPÓLNE dla wszystkich katalogów:
     # dziecko linkuje do CHD zrobionego przez rodzica wcześniej w tej naprawie

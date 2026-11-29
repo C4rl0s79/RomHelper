@@ -12,6 +12,7 @@ Podmiana atomowa: nowy plik powstaje jako .new, po weryfikacji oryginał ->.bak,
 .new -> oryginał, na końcu .bak usuwany. Błąd na każdym etapie => rollback.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import shutil
@@ -77,8 +78,8 @@ def _source_companions(src: Path) -> list:
                         p = src.parent / tok
                         if p.exists():
                             files.append(p)
-    except OSError:
-        pass
+    except OSError as _exc:
+        log_suppressed('core.fixer._source_companions', _exc)
     seen, out = set(), []
     for f in files:
         if f not in seen:
@@ -272,8 +273,8 @@ def retype_file(
         try:
             if cue.bin_path is not None:
                 cue.bin_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.fixer.retype_file', _exc)
 
         # 2c) BRAMKA DAT: obraz musi odpowiadać znanemu zrzutowi (Redump).
         #     Brak dopasowania => oryginał do kwarantanny, NIE pakujemy dalej.

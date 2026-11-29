@@ -18,6 +18,7 @@ domyślnie podkatalog "icons" obok ROM-ów. Istniejące .ico nie są nadpisywane
 (cache na poziomie plików). Pillow wymagane tylko do konwersji na .ico.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import json
 import os
@@ -216,16 +217,16 @@ class LibretroIndex:
             try:
                 self._names = json.loads(self.cache_file.read_text(encoding="utf-8"))
                 return self._names
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError) as _exc:
+                log_suppressed('core.icons.LibretroIndex.names', _exc)
         self._names = self._fetch_tree()
         if self._names:
             try:
                 self.cache_file.parent.mkdir(parents=True, exist_ok=True)
                 self.cache_file.write_text(
                     json.dumps(self._names, ensure_ascii=False), encoding="utf-8")
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.icons.LibretroIndex.names', _exc)
         return self._names
 
     def _fetch_tree(self) -> list[str]:

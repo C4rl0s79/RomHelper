@@ -310,7 +310,6 @@ _EN: dict[str, str] = {
     "Osobny katalog ROM-ów": "Separate ROM folder",
 
     # --- zbiorcza edycja wielu DAT-ów ---
-    "Ustawienia": "Settings",
     "zaznaczonych DAT-ów": "selected DATs",
     "Zbiorcza edycja {n} DAT-ów.": "Bulk editing {n} DATs.",
     "Zaznacz pole wyboru zmien obok ustawien, ktore chcesz zapisac "
@@ -465,7 +464,6 @@ _EN: dict[str, str] = {
         "against the DAT. Requires a DAT folder.",
     "⏹ Przerwij": "⏹ Cancel",
     "🗑 Wyczyść": "🗑 Clear",
-    "⚙ Ustawienia": "⚙ Settings",
     "Wybierz pliki": "Choose files",
     "Obsługiwane (*.chd *.cue *.gdi *.iso *.img *.toc *.nrg);;Wszystkie (*)":
         "Supported (*.chd *.cue *.gdi *.iso *.img *.toc *.nrg);;All (*)",
@@ -675,7 +673,6 @@ _EN: dict[str, str] = {
     "PUSTE (nic nie jest kopiowane)":
         "symlinks DISABLED — child DAT spots will stay EMPTY (nothing is "
         "copied)",
-    "Napraw kolekcję": "Fix collection",
     "Pliki zostaną przeniesione/przemianowane wg DAT-ów "
     "(z walidacją sum kontrolnych), ":
         "Files will be moved/renamed per the DATs (with checksum "
@@ -697,20 +694,6 @@ _EN: dict[str, str] = {
     "dobrze — kliknij: Napraw (wykonaj).":
         "Details in the log and the progress window. If the plan looks good — "
         "click: Fix (apply).",
-    "Dodaj przynajmniej jeden katalog.": "Add at least one folder.",
-    "Wskaż istniejący katalog gier.": "Point to an existing games folder.",
-    "Wskaż katalog gier i katalog emulatorów.":
-        "Point to the games folder and the emulators folder.",
-    "Wskaż katalog emulatorów.": "Point to the emulators folder.",
-    "Wskaż istniejący katalog BIOS-ów.": "Point to an existing BIOS folder.",
-    "Wskaż katalog emulatorów "
-    "(zakładka Ikony i skróty).":
-        "Point to the emulators folder (Icons & shortcuts tab).",
-    "Zaznacz przynajmniej jeden emulator.": "Check at least one emulator.",
-    "Wybierz libretro System.dat": "Choose libretro System.dat",
-    "DAT (*.dat);;Wszystkie pliki (*.*)": "DAT (*.dat);;All files (*.*)",
-    "Aktualizacje": "Updates",
-    "Wskaż katalog emulatorów.": "Point to the emulators folder.",
     "Zaznacz (checkbox) emulatory do aktualizacji. "
     "Najpierw Sprawdź wersje pokaże, które mają nowsze.":
         "Check (tick) the emulators to update. Run Check versions first to "

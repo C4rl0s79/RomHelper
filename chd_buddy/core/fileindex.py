@@ -21,6 +21,7 @@ symlinków). Windows nie rozróżnia wielkości liter, ale nasz własny skan
 produkuje spójne ścieżki, więc UNIQUE po ścieżce wystarcza.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import hashlib
 import os
@@ -160,50 +161,50 @@ class FileIndex:
         try:
             self._db.execute(
                 "ALTER TABLE files ADD COLUMN deep_fail INTEGER NOT NULL DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         try:
             self._db.execute(
                 "ALTER TABLE files ADD COLUMN bad_container "
                 "INTEGER NOT NULL DEFAULT -1")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         try:
             self._db.execute(
                 "ALTER TABLE files ADD COLUMN bad_zip_method "
                 "INTEGER NOT NULL DEFAULT -1")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         try:
             # 0.6.95: zip jest TorrentZipem (1) / nie (0) / nie sprawdzono (-1)
             self._db.execute(
                 "ALTER TABLE files ADD COLUMN tz INTEGER NOT NULL DEFAULT -1")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         try:
             self._db.execute(
                 "ALTER TABLE files ADD COLUMN layout_ok "
                 "INTEGER NOT NULL DEFAULT -1")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         for _col in ("cd_tracks", "cd_typed"):
             try:
                 self._db.execute(f"ALTER TABLE files ADD COLUMN {_col} "
                                  "INTEGER NOT NULL DEFAULT -1")
-            except sqlite3.OperationalError:
-                pass                   # kolumna już jest
+            except sqlite3.OperationalError as _exc:
+                log_suppressed('core.fileindex.FileIndex.__init__', _exc)                   # kolumna już jest
         try:
             self._db.execute("ALTER TABLE files ADD COLUMN link_of "
                              "TEXT NOT NULL DEFAULT ''")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         # SHA-1 z NAGŁÓWKA CHD (chdman info „SHA1") = suma dysku w DAT-ach
         # MAME/dir2dat (`<disk sha1>`); '' = jeszcze nie odczytany
         try:
             self._db.execute("ALTER TABLE files ADD COLUMN chd_sha1 "
                              "TEXT NOT NULL DEFAULT ''")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         self._db.execute("CREATE INDEX IF NOT EXISTS idx_files_chd_sha1 "
                          "ON files(chd_sha1)")
         # 0.7.04: wyszukiwanie ścieżki BEZ rozróżniania wielkości liter (jak
@@ -228,8 +229,8 @@ class FileIndex:
             for o in olds:
                 self._db.execute("DELETE FROM members WHERE archive=?", (o,))
                 self._db.execute("DELETE FROM files WHERE path=?", (o,))
-        except sqlite3.Error:
-            pass
+        except sqlite3.Error as _exc:
+            log_suppressed('core.fileindex.FileIndex._drop_case_twins', _exc)
 
     def _retarget_links(self, old_key: str, new_key: str = "") -> None:
         """Wpisy `link_of` wskazujące na `old_key`: po PRZENIESIENIU celu →
@@ -239,8 +240,8 @@ class FileIndex:
         n = os.path.normcase(os.path.abspath(new_key)) if new_key else ""
         try:
             self._db.execute("UPDATE files SET link_of=? WHERE link_of=?", (n, o))
-        except sqlite3.Error:
-            pass
+        except sqlite3.Error as _exc:
+            log_suppressed('core.fileindex.FileIndex._retarget_links', _exc)
 
     # --- cykl życia ---------------------------------------------------------
 

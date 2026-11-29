@@ -8,6 +8,7 @@ Przykłady:
   chd-buddy convert /roms/new --output /chd
 """
 from __future__ import annotations
+from .core.diag import log_suppressed
 
 import argparse
 import csv
@@ -689,8 +690,8 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             try:
                 stream.reconfigure(errors="replace")
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError) as _exc:
+                log_suppressed('cli.main', _exc)
     parser = build_parser()
     args = parser.parse_args(argv)
     settings = Settings.load()

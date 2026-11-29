@@ -10,6 +10,7 @@ usuwamy przy zamknięciu. Gdy plik nie mieści się w RAM albo ImDisk nie ma —
 scratch spada na fizyczny dysk z wolnym miejscem (patrz scratch.py).
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import shutil
@@ -87,8 +88,8 @@ def _sweep_dead_posix_sessions(base: Path) -> None:
             pid = int(tail)
             if pid != os.getpid() and not _pid_alive(pid):
                 shutil.rmtree(child, ignore_errors=True)
-    except OSError:
-        pass
+    except OSError as _exc:
+        log_suppressed('core.ramdisk._sweep_dead_posix_sessions', _exc)
 
 
 def _posix_session_dir(base: Path) -> Path:
@@ -317,8 +318,8 @@ def _detach(exe: str, drive: str) -> None:
         subprocess.run([exe, "-D", "-m", drive], capture_output=True, text=True,
                        encoding="oem", errors="replace", creationflags=_FLAGS)
         time.sleep(1.0)
-    except OSError:
-        pass
+    except OSError as _exc:
+        log_suppressed('core.ramdisk._detach', _exc)
 
 
 def _imdisk_has_device(exe: str, drive: str) -> bool:

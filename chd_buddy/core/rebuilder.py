@@ -25,6 +25,7 @@ Indeks jest aktualizowany po każdym przeniesieniu, więc ponowny skan nie
 liczy sum od nowa.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import re
@@ -291,8 +292,8 @@ class Rebuilder(CleanupMixin):
             if _ok:
                 try:
                     self.index.record_hardlink(dest, src)
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    log_suppressed('core.rebuilder.Rebuilder._copy_keep', _exc)
                 self.stats.linked += 1
                 return True
         self._log(f"KOPIA ({label}) {src} -> {dest}")
@@ -434,8 +435,8 @@ class Rebuilder(CleanupMixin):
                 try:
                     self.index.record_hardlink(link_path, target, commit=False)
                     self._link_uncommitted += 1
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    log_suppressed('core.rebuilder.Rebuilder._link_finish', _exc)
         elif res == "conflict":
             if self._resolve_link_conflict(link_path, target, rep, game):
                 self.stats.linked += 1
@@ -459,8 +460,8 @@ class Rebuilder(CleanupMixin):
         if self._link_uncommitted:
             try:
                 self.index._db.commit()
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.rebuilder.Rebuilder._link_commit', _exc)
             self._link_uncommitted = 0
 
     def _link_drain(self) -> None:
@@ -497,15 +498,15 @@ class Rebuilder(CleanupMixin):
         except OSError as e:
             try:
                 os.rename(tmp, src)               # przywróć
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.rebuilder.Rebuilder._case_rename', _exc)
             self.stats.errors += 1
             self._log(f"  BŁĄD zmiany nazwy {src}: {e}")
             return False
         try:
             self.index.rename(src, dst)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._case_rename', _exc)
         return True
 
     def _game_crcs(self, rep, game) -> set:
@@ -518,8 +519,8 @@ class Rebuilder(CleanupMixin):
             if (r.size or 0) and r.crc:
                 try:
                     out.add((int(r.crc, 16), r.size))
-                except ValueError:
-                    pass
+                except ValueError as _exc:
+                    log_suppressed('core.rebuilder.Rebuilder._game_crcs', _exc)
         return out
 
     def _occupant_is_other(self, canonical, rep, game, disk: bool) -> bool:
@@ -596,8 +597,8 @@ class Rebuilder(CleanupMixin):
                 if n != p.name and os.path.normcase(n) == os.path.normcase(p.name):
                     self._case_rename(p.parent / n, p)
                     return
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._fix_case_on_disk', _exc)
 
     @staticmethod
     def _zip_listing(path) -> Optional[tuple]:
@@ -638,8 +639,8 @@ class Rebuilder(CleanupMixin):
                 self._log(f"LINK (tworzę) {link_path}  ⟶  wskazuje na {target}")
                 try:
                     self.index.record_hardlink(link_path, target)
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    log_suppressed('core.rebuilder.Rebuilder._resolve_link_conflict', _exc)
                 return True
             return False
         if rep is not None and game is not None:
@@ -657,8 +658,8 @@ class Rebuilder(CleanupMixin):
         self._fix_case_on_disk(Path(link_path))   # nazwa jak w DAT-cie (0.7.04)
         try:
             self.index.record_hardlink(link_path, target)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._resolve_link_conflict', _exc)
         return True
 
     def _ok_ops(self) -> int:
@@ -704,8 +705,8 @@ class Rebuilder(CleanupMixin):
         if changed and self.on_game_fixed is not None:
             try:
                 self.on_game_fixed(rep.entry, game)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.rebuilder.Rebuilder.mark_game_fixed', _exc)
 
     def _hier_rom(self, s: RomStatus):
         """Treść do pytań hierarchii („czy DAT ma tę treść"): WSZYSTKO, co
@@ -736,8 +737,8 @@ class Rebuilder(CleanupMixin):
                     for m in self.index.members_of(s.source_path):
                         ids.append(((m["sha1"] or ""), (m["crc32"] or ""),
                                     m["size"] or 0))
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    log_suppressed('core.rebuilder.Rebuilder._hier_rom', _exc)
         from types import SimpleNamespace
         return SimpleNamespace(ids=ids, sha1=ids[0][0], crc=ids[0][1],
                                size=ids[0][2])
@@ -957,8 +958,8 @@ class Rebuilder(CleanupMixin):
                 # sumy + CZŁONKOWIE archiwum celu (bez nich skan otwierał i
                 # hashował każdy link-zip na NAS) + link_of — bez pytania NAS
                 self.index.record_hardlink(link_path, target)
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._symlink', _exc)
         return True
 
     def _relink_if_stale(self, link_path: Path, target: Path) -> bool:
@@ -1764,8 +1765,8 @@ class Rebuilder(CleanupMixin):
                         self.index.record_file(p, crc, md5, sha1)
                         if r.tz != -1:
                             self.index.set_tz(p, r.tz)
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        log_suppressed('core.rebuilder.Rebuilder._normalize_target_zip_compression', _exc)
                     finally:
                         self._detail_clear()
             else:
@@ -1798,8 +1799,8 @@ class Rebuilder(CleanupMixin):
         try:
             if same_file(path, target):
                 return False
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._link_over_copy', _exc)
         from .linker import replace_with_hardlink
         err = replace_with_hardlink(path, target)
         if err is not None:
@@ -1809,8 +1810,8 @@ class Rebuilder(CleanupMixin):
         self._log(f"POPRAW LINK {path} -> {target}")
         try:
             self.index.record_hardlink(path, target)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._link_over_copy', _exc)
         self.stats.linked += 1
         return True
 
@@ -1962,8 +1963,8 @@ class Rebuilder(CleanupMixin):
                 if (st0.st_ino != 0 and sc.st_ino == st0.st_ino
                         and sc.st_dev == st0.st_dev):
                     twins.append(c)
-        except OSError:
-            pass                            # brak pliku → błąd z repack_zip
+        except OSError as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._repack_io', _exc)                            # brak pliku → błąd z repack_zip
         try:
             r = repack_zip(path, method=self._zip_method, level=self._zip_level,
                            log=logs.append, dry_run=False,
@@ -2016,16 +2017,16 @@ class Rebuilder(CleanupMixin):
                     from .torrentzip import torrentzip_status
                     tz = torrentzip_status(path)
                 self.index.set_tz(path, tz)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._repack_finish', _exc)
         finally:
             self._detail_clear()
         # bliźniaki PO zapisie flag — przejmują treść (z tz) nowego pliku
         for t in relinked:
             try:
                 self.index.record_hardlink(t, path)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.rebuilder.Rebuilder._repack_finish', _exc)
             self._log(f"  hardlink przepięty na nowy plik: {t}")
         for t, e in errs:
             self._log(f"  BŁĄD przepięcia hardlinku {t}: {e}")
@@ -3062,8 +3063,8 @@ class Rebuilder(CleanupMixin):
                         if r.crc and (r.size or 0):
                             try:
                                 keys.add((int(r.crc, 16) << 34) | int(r.size))
-                            except ValueError:
-                                pass
+                            except ValueError as _exc:
+                                log_suppressed('core.rebuilder.Rebuilder._dat_known', _exc)
             self._dat_keys = keys
         try:
             return ((int(str(crc), 16) << 34) | int(size)) in self._dat_keys
@@ -3219,4 +3220,3 @@ class Rebuilder(CleanupMixin):
                 self.stats.tosorted += 1
                 self._moved_to_tosort.add(os.path.normcase(str(dst)))
         return done
-

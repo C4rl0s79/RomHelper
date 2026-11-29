@@ -27,6 +27,7 @@ w katalogu emulatorów (także .AppImage), potem w PATH, na końcu we Flatpaku
 Skrótem jest plik .desktop (freedesktop) z bitem wykonywalnym.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import json
 import os
@@ -168,7 +169,7 @@ SYSTEM_ALIASES: dict[str, str] = {
     "sony - playstation portable": "PSP", "psp": "PSP",
     "sony - playstation vita": "PSVITA", "psvita": "PSVITA",
     "sega - dreamcast": "DC", "dreamcast": "DC", "dc": "DC",
-    "naomi": "NAOMI", "naomi2": "NAOMI",
+    "naomi": "NAOMI",
     "sega - saturn": "SATURN", "saturn": "SATURN",
     "sega - mega drive - genesis": "MD", "megadrive": "MD", "genesis": "MD",
     "sega - master system - mark iii": "SMS", "mastersystem": "SMS",
@@ -244,7 +245,6 @@ SYSTEM_ALIASES: dict[str, str] = {
     "nec - pc-98 series": "PC98",
     "nec - pc engine cd & turbografx cd": "PCENGINECD", "pcenginecd": "PCENGINECD",
     "philips - cd-i": "CDI", "cdi": "CDI",
-    "sony - playstation 4": "PS4", "ps4": "PS4",
     "sony - playstation 5": "PS5", "ps5": "PS5",
     "microsoft - xbox one": "XBOXONE", "xboxone": "XBOXONE",
     "microsoft - xbox series x": "XBOXSERIESX", "xboxseriesx": "XBOXSERIESX",
@@ -731,8 +731,8 @@ def create_shortcuts(
         if len(parts) >= 2 and parts[0] in ("OK", "FAIL"):
             try:
                 results[int(parts[1])] = parts
-            except ValueError:
-                pass
+            except ValueError as _exc:
+                log_suppressed('core.shortcuts.create_shortcuts', _exc)
     for n, (s, tmp) in enumerate(zip(todo, tmp_paths)):
         r = results.get(n)
         if r and r[0] == "OK" and tmp.is_file():
@@ -817,5 +817,5 @@ def _write_desktop_batch(todo: Sequence[ShortcutSpec], stats: ShortcutStats,
             log(f"BŁĄD {s.lnk_path.name}: {e}")
             try:
                 tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.shortcuts._write_desktop_batch', _exc)
