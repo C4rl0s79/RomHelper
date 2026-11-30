@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 from . import netguard
+from .fileops import unlink_rw
 
 ARCHIVE_EXTS = {"zip", "7z"}
 _HASH_CHUNK = 4 * 1024 * 1024

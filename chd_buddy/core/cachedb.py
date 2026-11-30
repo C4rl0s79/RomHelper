@@ -10,10 +10,11 @@ from .diag import log_suppressed
 import json
 import os
 import sqlite3
+import stat as stat_mod
 import threading
 import zlib
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from .db import close_sqlite, open_sqlite
 from .settings import app_base_dir
@@ -62,6 +63,18 @@ _PATH_LOCKS: dict[str, threading.RLock] = {}
 
 def default_cache_db_path() -> Path:
     return app_base_dir() / CACHE_DB_FILENAME
+
+
+def norm_dat_key(key: Path | str) -> str:
+    return os.path.normcase(os.path.abspath(str(key)))
+
+
+def db_exists(db_path: Path) -> bool:
+    """Sprawdza istnienie pliku bazy bez wołania `os.path.isfile`."""
+    try:
+        return stat_mod.S_ISREG(os.stat(db_path).st_mode)
+    except OSError:
+        return False
 
 
 def resolve_cache_db_path(hint: Optional[Path | str] = None) -> Path:
@@ -175,34 +188,38 @@ class CacheDB:
         self._exec(_op)
 
     def get_parsed_dat(self, dat_key: str, mtime_ns: int, size: int) -> Optional[tuple[str, Any]]:
+        nk = norm_dat_key(dat_key)
         def _op(con):
             row = con.execute(
                 "SELECT mtime_ns, size, name, payload FROM parsed_dats WHERE dat_key=?",
-                (dat_key,),
+                (nk,),
             ).fetchone()
             if row is None or row["mtime_ns"] != mtime_ns or row["size"] != size:
                 return None
             return str(row["name"]), decode_json_blob(row["payload"])
         try:
             return self._exec(_op)
-        except Exception:
+        except Exception as _exc:
+            log_suppressed('core.cachedb.get_parsed_dat', _exc)
             return None
 
     def put_parsed_dat(self, dat_key: str, mtime_ns: int, size: int, name: str, data: Any) -> None:
+        nk = norm_dat_key(dat_key)
         blob = encode_json_blob(data)
         def _op(con):
             con.execute(
                 "INSERT OR REPLACE INTO parsed_dats(dat_key, mtime_ns, size, name, payload) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (dat_key, int(mtime_ns), int(size), str(name), sqlite3.Binary(blob)),
+                (nk, int(mtime_ns), int(size), str(name), sqlite3.Binary(blob)),
             )
             con.commit()
         self._exec(_op)
 
-    def prune_parsed_dats(self, present_keys: set[str]) -> int:
+    def prune_parsed_dats(self, present_keys: Iterable[str]) -> int:
+        keep = {norm_dat_key(k) for k in present_keys}
         def _op(con):
             rows = con.execute("SELECT dat_key FROM parsed_dats").fetchall()
-            stale = [r["dat_key"] for r in rows if r["dat_key"] not in present_keys]
+            stale = [r["dat_key"] for r in rows if r["dat_key"] not in keep]
             if stale:
                 con.executemany("DELETE FROM parsed_dats WHERE dat_key=?", [(k,) for k in stale])
                 con.commit()
@@ -211,7 +228,15 @@ class CacheDB:
 
     def save_report_rows(self, rows: list[tuple[str, str, int, int, int, int, Any]]) -> None:
         encoded = [
-            (k, saved_at, ng, nok, nfix, nmiss, sqlite3.Binary(encode_json_blob(games)))
+            (
+                norm_dat_key(k),
+                saved_at,
+                ng,
+                nok,
+                nfix,
+                nmiss,
+                sqlite3.Binary(encode_json_blob({"dat": str(k), "games": games})),
+            )
             for (k, saved_at, ng, nok, nfix, nmiss, games) in rows
         ]
         def _op(con):
@@ -231,20 +256,58 @@ class CacheDB:
         self._exec(_op)
 
     def get_report_state(self, dat_key: str) -> Optional[tuple[str, Any]]:
+        nk = norm_dat_key(dat_key)
         def _op(con):
             row = con.execute(
                 "SELECT saved_at, payload FROM report_states WHERE dat_key=?",
-                (dat_key,),
+                (nk,),
             ).fetchone()
             if row is None:
                 return None
-            return str(row["saved_at"]), decode_json_blob(row["payload"])
+            decoded = decode_json_blob(row["payload"])
+            if isinstance(decoded, dict) and "games" in decoded and "dat" in decoded:
+                return str(row["saved_at"]), decoded["games"]
+            return str(row["saved_at"]), decoded
         try:
             return self._exec(_op)
-        except Exception:
+        except Exception as _exc:
+            log_suppressed('core.cachedb.get_report_state', _exc)
             return None
 
-    def get_all_report_counts(self, keys: Optional[set[str]] = None) -> tuple[str, dict[str, tuple[int, int, int, int]]]:
+    def get_all_report_states(
+        self, keys: Optional[Iterable[str]] = None
+    ) -> tuple[Optional[str], dict[str, Any]]:
+        norm_to_caller = (
+            {norm_dat_key(k): str(k) for k in keys} if keys is not None else None
+        )
+        def _op(con):
+            newest: Optional[str] = None
+            out: dict[str, Any] = {}
+            for r in con.execute("SELECT dat_key, saved_at, payload FROM report_states"):
+                nk = str(r["dat_key"])
+                if norm_to_caller is not None and nk not in norm_to_caller:
+                    continue
+                decoded = decode_json_blob(r["payload"])
+                if isinstance(decoded, dict) and "games" in decoded and "dat" in decoded:
+                    orig_key = str(decoded["dat"])
+                    games = decoded["games"]
+                else:
+                    orig_key = nk
+                    games = decoded
+                out_key = norm_to_caller[nk] if norm_to_caller is not None else orig_key
+                out[out_key] = games
+                at = str(r["saved_at"])
+                if at and (newest is None or at > newest):
+                    newest = at
+            return newest, out
+        return self._exec(_op)
+
+    def get_all_report_counts(
+        self, keys: Optional[Iterable[str]] = None
+    ) -> tuple[str, dict[str, tuple[int, int, int, int]]]:
+        norm_to_caller = (
+            {norm_dat_key(k): str(k) for k in keys} if keys is not None else None
+        )
         def _op(con):
             saved_at_row = con.execute(
                 "SELECT value FROM meta WHERE key='report_saved_at'"
@@ -254,10 +317,16 @@ class CacheDB:
             for r in con.execute(
                 "SELECT dat_key, saved_at, n_games, n_ok, n_fix, n_miss FROM report_states"
             ):
-                k = str(r["dat_key"])
-                if keys is not None and k not in keys:
+                nk = str(r["dat_key"])
+                if norm_to_caller is not None and nk not in norm_to_caller:
                     continue
-                out[k] = (int(r["n_games"]), int(r["n_ok"]), int(r["n_fix"]), int(r["n_miss"]))
+                out_key = norm_to_caller[nk] if norm_to_caller is not None else nk
+                out[out_key] = (
+                    int(r["n_games"]),
+                    int(r["n_ok"]),
+                    int(r["n_fix"]),
+                    int(r["n_miss"]),
+                )
                 if not saved_at:
                     saved_at = str(r["saved_at"])
             return saved_at, out

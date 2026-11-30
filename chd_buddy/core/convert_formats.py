@@ -419,8 +419,11 @@ def disc_archive_to_chd(archive: Path, dst_chd: Path, chdman, settings, *,
             log(f"  brak cue/gdi/iso w {archive.name} — nie zrobię CHD")
             return None
         log(f"  CHD z archiwum: {archive.name} (opis z {main.name})")
-        return disc_to_chd(main, dst_chd, chdman, settings, log=log,
-                           on_progress=on_progress)
+        import sys
+        _cv = sys.modules.get("chd_buddy.core.convert")
+        _fn = getattr(_cv, "disc_to_chd", disc_to_chd) if _cv is not None else disc_to_chd
+        return _fn(main, dst_chd, chdman, settings, log=log,
+                   on_progress=on_progress)
     finally:
         _sh.rmtree(work, ignore_errors=True)
 
