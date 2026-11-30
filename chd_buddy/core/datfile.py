@@ -13,6 +13,7 @@ DAT-y bywają duże (dziesiątki tysięcy wpisów), więc używamy iterparse i
 czyścimy elementy w locie, żeby nie trzymać całego drzewa w pamięci.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import re
 import xml.etree.ElementTree as ET
@@ -199,8 +200,8 @@ def parse_dat_header(path: Path) -> dict:
                 break
             if elem.tag in ("game", "machine"):
                 break  # brak nagłówka — nie czytaj dalej
-    except ET.ParseError:
-        pass
+    except ET.ParseError as _exc:
+        log_suppressed('core.datfile.parse_dat_header', _exc)
     return out
 
 

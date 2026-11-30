@@ -19,6 +19,7 @@ Dla plików .chd liczy się także data_sha1 (zawartość) — tak CHD DVD/HD
 trafia w Redump bez ekstrakcji.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 from dataclasses import dataclass, field
@@ -436,8 +437,8 @@ def _game_by_name_lc(entry) -> dict:
         m = {g.name.lower(): g for g in entry.games}
         try:
             entry._game_by_name_lc = m
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.matcher._game_by_name_lc', _exc)
     return m
 
 
@@ -558,8 +559,8 @@ def _match_game_archive(entry, game, index: FileIndex, want_ext, allow_move):
     try:
         from . import mamesets
         arcade = mamesets.is_arcade(entry)
-    except Exception:
-        pass
+    except Exception as _exc:
+        log_suppressed('core.matcher._match_game_archive', _exc)
 
     in_dir = [(a, m) for a, m in full if _under(a, entry.target_dir)]
     if in_dir:
@@ -785,8 +786,8 @@ def _match_game_roms(entry: DatEntry, game, index: FileIndex,
                                     Path(os.path.realpath(canonical)))
                                 have.add((trow["sha1"] or "").lower()
                                          if trow else "")
-                            except Exception:
-                                pass
+                            except Exception as _exc:
+                                log_suppressed('core.matcher._match_game_roms', _exc)
                     # Slot-archiwum: wybór zapisany jest sumą ROM-u W ŚRODKU, a
                     # suma całego pliku to suma kontenera — porównujemy obie.
                     if canonical.suffix.lower() in (".zip", ".7z"):
@@ -1031,8 +1032,8 @@ def deep_probe_chds(
                 index.set_bad_container(pth, 0)
                 return
             index.set_bad_container(pth, 1 if dm != media else 0)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.matcher.deep_probe_chds._flag_container', _exc)
 
     # 1. PASS: zbierz kandydatów (CHD bez identyfikacji, nie deep_fail-stale) —
     #    żeby pasek OGÓLNY pokazał realny licznik „X/Y", a nie stał na 0/0.

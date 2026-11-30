@@ -14,6 +14,7 @@ Użycie:
 - `wait_until_back(paths)` — gdy kod sam wykrył problem.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import threading
@@ -119,8 +120,8 @@ def _emit(kind: str, msg: str) -> None:
     if cb is not None:
         try:
             cb(msg)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.netguard._emit', _exc)
 
 
 def wait_until_back(paths: Iterable = (), reason: str = "",
@@ -221,13 +222,13 @@ def keep_awake():
         try:
             ctypes.windll.kernel32.SetThreadExecutionState(
                 ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.netguard.keep_awake._ctx', _exc)
         try:
             yield
         finally:
             try:
                 ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.netguard.keep_awake._ctx', _exc)
     return _ctx()

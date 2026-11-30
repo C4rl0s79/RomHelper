@@ -6,6 +6,7 @@ to katalog projektu. Jeśli miejsce docelowe jest tylko-do-odczytu,
 robimy fallback na katalog obok skryptu / bieżący i logujemy ostrzeżenie.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import json
 import sys
@@ -253,8 +254,8 @@ class Settings:
             ram = active_root()
             if ram is not None:
                 return ram
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.settings.Settings.resolved_work_dir', _exc)
         if self.scratch_dir and Path(self.scratch_dir).is_dir():
             return Path(self.scratch_dir)
         return src.parent

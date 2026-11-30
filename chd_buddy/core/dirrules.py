@@ -24,6 +24,7 @@ Obsługiwane reguły:
                           EmulationStation/RetroBat.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import json
 import os
@@ -691,8 +692,8 @@ def apply_rule_targets(entries, rules: DirRules, rom_root, log=None) -> None:
             if hasattr(e, _attr):
                 try:
                     delattr(e, _attr)
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    log_suppressed('core.dirrules.apply_rule_targets', _exc)
 
     # Format PER PLATFORMA: bierzemy JAWNĄ regułę formatu (folder/DAT)
     # KTÓREGOKOLWIEK DAT-a platformy — rodzic ma pierwszeństwo (entries są

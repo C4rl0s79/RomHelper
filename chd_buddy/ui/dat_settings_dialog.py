@@ -10,6 +10,7 @@ Uwaga: format „chd" ma sens dla systemów płytowych; GameCube/Wii używają
 konwersja przy naprawie jest osobnym krokiem.
 """
 from __future__ import annotations
+from ..core.diag import log_suppressed
 
 from pathlib import Path
 
@@ -201,8 +202,8 @@ class DatSettingsDialog(QDialog):
             try:
                 self.e_target.setText(str(Path(chosen).relative_to(self.rom_root)))
                 return
-            except ValueError:
-                pass
+            except ValueError as _exc:
+                log_suppressed('ui.dat_settings_dialog.DatSettingsDialog._browse_target', _exc)
         self.e_target.setText(chosen)
 
     def _suggest(self) -> None:

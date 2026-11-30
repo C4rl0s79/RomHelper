@@ -25,6 +25,7 @@ Indeks jest aktualizowany po każdym przeniesieniu, więc ponowny skan nie
 liczy sum od nowa.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import re
@@ -45,180 +46,22 @@ from .matcher import DatReport, RomState, RomStatus
 LogCB = Callable[[str], None]
 
 
-def _retry_locked(fn, attempts: int = 4, delay: float = 0.4):
-    """Ponawia operację plikową przy chwilowej blokadzie Windows.
-
-    WinError 32 (plik używany przez inny proces — antywirus, indexer,
-    równoległy chdman) i 5 (odmowa dostępu) bywają przejściowe; PyLinks
-    miał tę samą lekcję przy zapisie .lnk. Inne błędy lecą od razu.
-    """
-    import time
-
-    def _locked():
-        for i in range(attempts):
-            try:
-                return fn()
-            except OSError as e:
-                if getattr(e, "winerror", None) not in (5, 32) or i == attempts - 1:
-                    raise
-                time.sleep(delay * (i + 1))
-    # ZERWANY NAS (uśpienie laptopa, restart routera): czekaj, aż dysk wróci,
-    # i ponów całość — zamiast błędu i pominiętej gry
-    return netguard.call(_locked)
+from .rebuild_helpers import (  # noqa: F401
+    RebuildStats,
+    _JAPAN_RE,
+    _T_EN_RE,
+    _VerifyingReader,
+    _arc_game_sig,
+    _base_title,
+    _claim_key,
+    _retry_locked,
+    _size_ok,
+)
+from .rebuild_cleanup import CleanupMixin
 
 
-@dataclass
-class RebuildStats:
-    already_ok: int = 0
-    moved: int = 0
-    renamed: int = 0
-    linked: int = 0
-    copied: int = 0
-    unpacked: int = 0
-    tosorted: int = 0
-    deduped: int = 0
-    tosort_deleted: int = 0
-    substituted: int = 0
-    created: int = 0            # puste pliki-znaczniki (size=0, np. .msu)
-    repacked: int = 0          # ZIP-y przepakowane na DEFLATE (normalizacja)
-    conflicts: int = 0
-    skipped: int = 0
-    links_skipped: int = 0      # symlink niemożliwy => NIC nie tworzymy
-    incomplete: int = 0
-    bad_container: int = 0      # złe kontenery CHD (naprawia je krok CD→DVD)
-    errors: int = 0
-    cancelled: bool = False     # przerwane przez użytkownika
-    reports: object = None      # podgląd: raporty = aktualny stan (odśwież GUI)
 
-    def summary(self) -> str:
-        extra = f", puste pliki {self.created}" if self.created else ""
-        if self.repacked:
-            extra += f", ZIP→deflate {self.repacked}"
-        if self.bad_container:
-            extra += f", zły kontener→przebudowa {self.bad_container}"
-        return (f"na miejscu {self.already_ok}, przeniesiono {self.moved}, "
-                f"zmieniono nazwę {self.renamed}, symlinki {self.linked}, "
-                f"skopiowano {self.copied}, wypakowano {self.unpacked}{extra}, "
-                f"do ToSort {self.tosorted}, kopie→symlinki {self.deduped}, "
-                f"skasowano z ToSort {self.tosort_deleted}, "
-                f"tłumaczenia {self.substituted}, "
-                f"konflikty {self.conflicts}, pominięto {self.skipped}, "
-                f"pominięte symlinki {self.links_skipped}, "
-                f"niekompletne gry {self.incomplete}, błędy {self.errors}")
-
-
-# Znacznik fanowskiego tłumaczenia w nazwie gry: [T-En by X v1.0], (T-En) itd.
-_T_EN_RE = re.compile(r"[\[\(]t-en", re.IGNORECASE)
-# Wydanie japońskie (kandydat do podmiany na tłumaczenie).
-_JAPAN_RE = re.compile(r"\(japan", re.IGNORECASE)
-
-
-def _base_title(name: str) -> str:
-    """Tytuł bez wszystkich tagów () i [] — do parowania gry z tłumaczeniem."""
-    out = re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", name)
-    return re.sub(r"\s+", " ", out).strip().lower()
-
-
-def _arc_game_sig(entry, game_name: str, names: bool = False) -> str:
-    """Odcisk TREŚCI gry (sumy jej efektywnych ROM-ów; `names` — także nazwy
-    plików w archiwum) — cache na entry. Ta sama gra w DAT-cie rodzica i
-    dziecka ma ten sam odcisk (link dziecko→rodzic), dwie RÓŻNE gry — różny,
-    nawet gdy leżą w tym samym źródłowym zipie."""
-    cache = getattr(entry, "_arc_sig", None)
-    if cache is None:
-        cache = {}
-        try:
-            entry._arc_sig = cache
-        except Exception:
-            pass
-    ck = (game_name, names)
-    sig = cache.get(ck)
-    if sig is None:
-        import hashlib
-        from . import mamesets
-        game = mamesets._by_name(entry).get(game_name)
-        if game is None:
-            sig = "g=" + game_name
-        else:
-            parts = sorted(
-                (f"{r.name.replace(chr(92), '/').lower()}:" if names else "")
-                + f"{r.size or 0}:{(r.crc or '').lower()}:{(r.sha1 or '').lower()}"
-                for r in mamesets.effective_roms(entry, game))
-            sig = hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:16]
-        cache[ck] = sig
-    return sig
-
-
-def _claim_key(s: RomStatus) -> str:
-    # Gra jako CAŁY plik (CHD / archiwum) — klucz = TREŚĆ gry, NIE ścieżka
-    # źródła. Ta sama gra u rodzica i dziecka to jedna kopia fizyczna niezależnie
-    # od tego, gdzie leży plik (dawniej ścieżka w kluczu: dziecko z własnym
-    # plikiem nie rozpoznawało rodzica → kopia / osobne przepakowanie).
-    # Dwie RÓŻNE gry z jednego źródłowego zipa (pgm w ddp2.zip) mają różne klucze.
-    if s.via_chd:
-        return "chdset:" + _arc_game_sig(s.entry, s.game)
-    if s.via_archive:
-        # + NAZWY w środku: link do zipa z innymi nazwami byłby zły dla dziecka
-        return "arcset:" + _arc_game_sig(s.entry, s.game, names=True)
-    # DEDUP po WSZYSTKICH sumach z DAT-a (size + CRC + MD5 + SHA-1), nie tylko
-    # po najsilniejszej. Link (jedna kopia fizyczna) powstaje TYLKO, gdy dwa
-    # wpisy zgadzają się we WSZYSTKICH dostępnych sumach — inaczej każdy dostaje
-    # własną kopię. Chroni przed błędnym scaleniem plików, które mają zgodny
-    # jeden hash, a różnią się rozmiarem/inną sumą (uszkodzony/spreparowany DAT).
-    r = s.rom
-    parts = [f"size={r.size or 0}"]
-    if r.crc:
-        parts.append("crc=" + r.crc.lower().zfill(8))
-    if r.md5:
-        parts.append("md5=" + r.md5.lower())
-    if r.sha1:
-        parts.append("sha1=" + r.sha1.lower())
-    return "sums:" + "|".join(parts)
-
-
-def _size_ok(path: Path, expected: int) -> bool:
-    """Plik nie zmienił się od skanu (kontrola rozmiaru przed operacją)."""
-    if expected <= 0:
-        return True
-    try:
-        return os.lstat(path).st_size == expected
-    except OSError:
-        return False
-
-
-class _VerifyingReader:
-    """Strumień członka zipa liczący SHA-1/CRC w locie; na końcu porównuje z
-    ROM-em z DAT-u — zła treść = wyjątek (nic ze złą treścią nie powstaje)."""
-
-    def __init__(self, fh, rom):
-        import hashlib
-        self._fh, self._rom = fh, rom
-        self._h = hashlib.sha1()
-        self._crc = 0
-
-    def read(self, n: int = -1) -> bytes:
-        import zlib
-        b = self._fh.read(n)
-        if b:
-            self._h.update(b)
-            self._crc = zlib.crc32(b, self._crc)
-            return b
-        r = self._rom
-        if r.sha1 and self._h.hexdigest() != r.sha1.lower():
-            raise ValueError(f"SHA-1 nie zgadza się: {r.name}")
-        if r.crc and f"{self._crc & 0xFFFFFFFF:08x}" != r.crc.lower().zfill(8):
-            raise ValueError(f"CRC nie zgadza się: {r.name}")
-        return b
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        self._fh.close()
-        return False
-
-
-class Rebuilder:
+class Rebuilder(CleanupMixin):
     def __init__(self, index: FileIndex, *, tosort: Optional[Path] = None,
                  dry_run: bool = True, log: Optional[LogCB] = None,
                  make_links: bool = True, detail: Optional[Callable] = None,
@@ -449,8 +292,8 @@ class Rebuilder:
             if _ok:
                 try:
                     self.index.record_hardlink(dest, src)
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    log_suppressed('core.rebuilder.Rebuilder._copy_keep', _exc)
                 self.stats.linked += 1
                 return True
         self._log(f"KOPIA ({label}) {src} -> {dest}")
@@ -592,8 +435,8 @@ class Rebuilder:
                 try:
                     self.index.record_hardlink(link_path, target, commit=False)
                     self._link_uncommitted += 1
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    log_suppressed('core.rebuilder.Rebuilder._link_finish', _exc)
         elif res == "conflict":
             if self._resolve_link_conflict(link_path, target, rep, game):
                 self.stats.linked += 1
@@ -617,8 +460,8 @@ class Rebuilder:
         if self._link_uncommitted:
             try:
                 self.index._db.commit()
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.rebuilder.Rebuilder._link_commit', _exc)
             self._link_uncommitted = 0
 
     def _link_drain(self) -> None:
@@ -655,15 +498,15 @@ class Rebuilder:
         except OSError as e:
             try:
                 os.rename(tmp, src)               # przywróć
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.rebuilder.Rebuilder._case_rename', _exc)
             self.stats.errors += 1
             self._log(f"  BŁĄD zmiany nazwy {src}: {e}")
             return False
         try:
             self.index.rename(src, dst)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._case_rename', _exc)
         return True
 
     def _game_crcs(self, rep, game) -> set:
@@ -676,8 +519,8 @@ class Rebuilder:
             if (r.size or 0) and r.crc:
                 try:
                     out.add((int(r.crc, 16), r.size))
-                except ValueError:
-                    pass
+                except ValueError as _exc:
+                    log_suppressed('core.rebuilder.Rebuilder._game_crcs', _exc)
         return out
 
     def _occupant_is_other(self, canonical, rep, game, disk: bool) -> bool:
@@ -754,8 +597,8 @@ class Rebuilder:
                 if n != p.name and os.path.normcase(n) == os.path.normcase(p.name):
                     self._case_rename(p.parent / n, p)
                     return
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._fix_case_on_disk', _exc)
 
     @staticmethod
     def _zip_listing(path) -> Optional[tuple]:
@@ -796,8 +639,8 @@ class Rebuilder:
                 self._log(f"LINK (tworzę) {link_path}  ⟶  wskazuje na {target}")
                 try:
                     self.index.record_hardlink(link_path, target)
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    log_suppressed('core.rebuilder.Rebuilder._resolve_link_conflict', _exc)
                 return True
             return False
         if rep is not None and game is not None:
@@ -815,8 +658,8 @@ class Rebuilder:
         self._fix_case_on_disk(Path(link_path))   # nazwa jak w DAT-cie (0.7.04)
         try:
             self.index.record_hardlink(link_path, target)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._resolve_link_conflict', _exc)
         return True
 
     def _ok_ops(self) -> int:
@@ -862,8 +705,8 @@ class Rebuilder:
         if changed and self.on_game_fixed is not None:
             try:
                 self.on_game_fixed(rep.entry, game)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.rebuilder.Rebuilder.mark_game_fixed', _exc)
 
     def _hier_rom(self, s: RomStatus):
         """Treść do pytań hierarchii („czy DAT ma tę treść"): WSZYSTKO, co
@@ -894,8 +737,8 @@ class Rebuilder:
                     for m in self.index.members_of(s.source_path):
                         ids.append(((m["sha1"] or ""), (m["crc32"] or ""),
                                     m["size"] or 0))
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    log_suppressed('core.rebuilder.Rebuilder._hier_rom', _exc)
         from types import SimpleNamespace
         return SimpleNamespace(ids=ids, sha1=ids[0][0], crc=ids[0][1],
                                size=ids[0][2])
@@ -1115,8 +958,8 @@ class Rebuilder:
                 # sumy + CZŁONKOWIE archiwum celu (bez nich skan otwierał i
                 # hashował każdy link-zip na NAS) + link_of — bez pytania NAS
                 self.index.record_hardlink(link_path, target)
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._symlink', _exc)
         return True
 
     def _relink_if_stale(self, link_path: Path, target: Path) -> bool:
@@ -1922,8 +1765,8 @@ class Rebuilder:
                         self.index.record_file(p, crc, md5, sha1)
                         if r.tz != -1:
                             self.index.set_tz(p, r.tz)
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        log_suppressed('core.rebuilder.Rebuilder._normalize_target_zip_compression', _exc)
                     finally:
                         self._detail_clear()
             else:
@@ -1956,8 +1799,8 @@ class Rebuilder:
         try:
             if same_file(path, target):
                 return False
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._link_over_copy', _exc)
         from .linker import replace_with_hardlink
         err = replace_with_hardlink(path, target)
         if err is not None:
@@ -1967,8 +1810,8 @@ class Rebuilder:
         self._log(f"POPRAW LINK {path} -> {target}")
         try:
             self.index.record_hardlink(path, target)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._link_over_copy', _exc)
         self.stats.linked += 1
         return True
 
@@ -2120,8 +1963,8 @@ class Rebuilder:
                 if (st0.st_ino != 0 and sc.st_ino == st0.st_ino
                         and sc.st_dev == st0.st_dev):
                     twins.append(c)
-        except OSError:
-            pass                            # brak pliku → błąd z repack_zip
+        except OSError as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._repack_io', _exc)                            # brak pliku → błąd z repack_zip
         try:
             r = repack_zip(path, method=self._zip_method, level=self._zip_level,
                            log=logs.append, dry_run=False,
@@ -2174,16 +2017,16 @@ class Rebuilder:
                     from .torrentzip import torrentzip_status
                     tz = torrentzip_status(path)
                 self.index.set_tz(path, tz)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.rebuilder.Rebuilder._repack_finish', _exc)
         finally:
             self._detail_clear()
         # bliźniaki PO zapisie flag — przejmują treść (z tz) nowego pliku
         for t in relinked:
             try:
                 self.index.record_hardlink(t, path)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.rebuilder.Rebuilder._repack_finish', _exc)
             self._log(f"  hardlink przepięty na nowy plik: {t}")
         for t, e in errs:
             self._log(f"  BŁĄD przepięcia hardlinku {t}: {e}")
@@ -3220,8 +3063,8 @@ class Rebuilder:
                         if r.crc and (r.size or 0):
                             try:
                                 keys.add((int(r.crc, 16) << 34) | int(r.size))
-                            except ValueError:
-                                pass
+                            except ValueError as _exc:
+                                log_suppressed('core.rebuilder.Rebuilder._dat_known', _exc)
             self._dat_keys = keys
         try:
             return ((int(str(crc), 16) << 34) | int(size)) in self._dat_keys
@@ -3377,193 +3220,3 @@ class Rebuilder:
                 self.stats.tosorted += 1
                 self._moved_to_tosort.add(os.path.normcase(str(dst)))
         return done
-
-    def _repack_unknown_only(self, src: Path, dst: Path, members,
-                             known) -> bool:
-        """Zip mieszany: TorrentZip z członkami NIEZNANYMI (spoza katalogów
-        DAT-ów) pod `dst`, oryginał kasowany. Podgląd tylko loguje."""
-        kn = {m["name"] for m in known}
-        keep = [m for m in members if m["name"] not in kn]
-        self._log(("(podgląd) " if self.dry_run else "")
-                  + f"PRZEPAKUJ (tylko nieznane, {len(keep)} z {len(members)} "
-                  f"plików; znane są w kolekcji): {src}  ⟶  {dst}")
-        if self.dry_run:
-            self._dry_gone.add(os.path.normcase(os.path.abspath(str(src))))
-            return True
-        import zipfile
-        from .torrentzip import write_torrentzip
-        self._ensure_dir(dst.parent)
-        tmp = dst.with_name(dst.name + ".chdbuddy_rebuild_tmp")
-        try:
-            with zipfile.ZipFile(src) as zin:
-                names = set(zin.namelist())
-                entries = [(m["name"], (lambda n=m["name"]: zin.open(n)))
-                           for m in keep if m["name"] in names]
-                if len(entries) != len(keep):
-                    raise ValueError("skład zipa niezgodny z indeksem")
-
-                def _prog(d, t, lab):
-                    self._detail(d, t, f"przepakowuję {lab}")
-                write_torrentzip(tmp, entries, on_progress=_prog,
-                                 label=dst.name)
-            with zipfile.ZipFile(tmp) as zchk:
-                if zchk.testzip() is not None:
-                    raise ValueError("błąd CRC po przepakowaniu")
-            replace_rw(tmp, dst)
-            _retry_locked(lambda: unlink_rw(src))
-            self.index.remove_path(src)
-            try:
-                self.index.reindex_archive(dst)
-            except Exception:
-                pass
-            self.stats.repacked += 1
-            self._moved_to_tosort.add(os.path.normcase(str(dst)))
-            return True
-        except Exception as e:
-            self.stats.errors += 1
-            self._log(f"BŁĄD przepakowania {src}: {e}")
-            try:
-                tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
-            return False
-        finally:
-            self._detail_clear()
-
-    def _redundant_copy(self, row) -> Optional[str]:
-        """Kanoniczna ścieżka (plik albo ARCHIWUM), w której treść wiersza
-        `row` już leży w kolekcji — albo None. Liczą się tylko ścieżki
-        kanoniczne tego przebiegu (nie inna sierota obok), fizyczne (nie link,
-        który mógłby wskazywać właśnie na ten plik) i poza ToSort. Członkowie
-        archiwów też: luźne .pcm/.sfc gry MSU-1 spakowanej w <gra>.zip."""
-        size = row["size"] or 0
-        if not size:
-            return None
-        own = os.path.normcase(row["path"])
-        keeper = self._keeper_of(row["sha1"], row["crc32"], size, own)
-        if keeper is not None:
-            return keeper
-        # ARCHIWUM: treść = pliki w środku, nie bajty zipa (inna nazwa
-        # wewnętrzna / starszy zip = inne bajty, ta sama gra). Zbędne, gdy
-        # KAŻDY niepusty członek leży już w kolekcji (0.6.98: 1484 duplikaty
-        # pod starymi nazwami szły do ToSort i wracały do kasowania)
-        try:
-            mem = self.index.members_of(row["path"])
-        except Exception:
-            mem = []
-        first = None
-        for m in mem:
-            if not (m["size"] or 0):
-                continue
-            k = self._keeper_of(m["sha1"], m["crc32"], m["size"], own)
-            if k is None:
-                return None
-            first = first or k
-        return first
-
-    def _keeper_of(self, sha1, crc, size: int, own: str) -> Optional[str]:
-        """Kanoniczna, fizyczna ścieżka tego przebiegu (poza ToSort i poza
-        `own`) z treścią o tej sumie — plik luzem albo archiwum z takim
-        członkiem; None, gdy nie ma."""
-        if sha1:
-            cands = [(r["path"], r["is_link"])
-                     for r in self.index.find_sha1(sha1, include_chd_content=False)]
-            cands += [(r["archive"], 0) for r in self.index.find_member_sha1(sha1)]
-        elif crc:
-            cands = [(r["path"], r["is_link"])
-                     for r in self.index.find_crc(crc, size)]
-            cands += [(r["archive"], 0)
-                      for r in self.index.find_member_crc(crc, size)]
-        else:
-            return None
-        for path, link in cands:
-            np = os.path.normcase(path)
-            if link or np == own or np not in self._canonical:
-                continue
-            if any(np.startswith(dp) for dp in self._del_prefixes):
-                continue
-            # realna naprawa: potwierdź FIZYCZNIE (indeks bywa nieaktualny)
-            if self.dry_run or (os.path.lexists(path)
-                                and not is_link(Path(path))):
-                return path
-        return None
-
-    def _clean_dir(self, target_dir: Path) -> None:
-        """Nie-kanoniczne pliki katalogu docelowego: zły link → usuń; treść już
-        ułożona w kolekcji (przy włączonym kasowaniu z ToSort) → usuń; reszta →
-        ToSort. PODGLĄD opiera się wyłącznie na indeksie (zero rund SMB na plik
-        — na NAS to były minuty ciszy); realna naprawa sprawdza system plików."""
-        assert self.tosort is not None
-        _cancel = getattr(self, "_cancel", None)
-        for row in self.index.all_under(target_dir, physical_only=False):
-            if os.path.normcase(row["path"]) in self._canonical:
-                continue
-            if os.path.normcase(row["path"]) in self._pending_purge:
-                continue            # źródło skonwertowanej gry — zostanie SKASOWANE
-            if _cancel is not None and _cancel.is_set():
-                self.cancelled = True
-                return
-            src = Path(row["path"])
-            self._clean_done = getattr(self, "_clean_done", 0) + 1
-            self._phase(self._clean_done, getattr(self, "_clean_total", 1),
-                        f"sprzątanie: {src.name}")
-            # LINK, który nie jest kanoniczną ścieżką żadnej dopasowanej gry
-            # (np. błędny link 5S→1S sprzed poprawki odcisków) — USUŃ; linki
-            # tworzy wyłącznie program, więc nieuzasadniony = śmieć.
-            if row["is_link"] if self.dry_run else is_link(src):
-                self._log(f"USUŃ zły link: {src}")
-                if not self.dry_run:
-                    try:
-                        remove_link(src)
-                        self.index.remove_path(src)
-                    except OSError as e:
-                        self._log(f"  nie usunięto: {e}")
-                continue
-            if not self.dry_run and not src.is_file():
-                continue
-            # PLAYLISTY .m3u (multi-disc) NIE są w DAT-cie, ale są potrzebne i
-            # program sam je generuje — NIE ruszamy ich do ToSort.
-            if src.suffix.lower() == ".m3u":
-                continue
-            # pliki FRONTENDU (images\, videos\, gamelist.xml… — RetroBat):
-            # nie są grami, sprzątanie ich nie rusza (0.6.94)
-            if is_frontend_under(src, target_dir):
-                continue
-            # treść JUŻ jest w kolekcji (np. luźne pliki MSU-1 obok <gra>.zip):
-            # w ToSort byłaby tylko zbędną kopią — kasujemy, gdy włączone jest
-            # kasowanie ułożonych kopii z ToSort
-            if self._del_prefixes:
-                keeper = self._redundant_copy(row)
-                if keeper is not None:
-                    if not self._plan_delete(src):
-                        continue                # podgląd: już zaplanowane
-                    self._log(("(podgląd) " if self.dry_run else "")
-                              + f"KASUJ zbędną kopię: {src} (jest w {keeper})")
-                    if self.dry_run:
-                        self.stats.tosort_deleted += 1
-                        continue
-                    try:
-                        if _retry_locked(lambda pp=src: unlink_tracked(
-                                pp, self.index)):
-                            self.stats.tosort_deleted += 1
-                    except OSError as e:
-                        self._log(f"  nie skasowano: {e}")
-                    continue
-            rel = src.relative_to(target_dir)
-            # 0.7.02: treść nieznana żadnemu DAT-owi → ToSort\nieznane; źródło
-            # dopasowane do DAT-u (np. gra niekompletna) → ToSort, jak dotąd
-            if self._wholly_unknown(row):
-                dst = self._unknown_dst(Path(target_dir.name) / rel)
-            else:
-                dst = self.tosort / target_dir.name / rel
-            # nie nadpisuj niczego w ToSort — dołóż licznik (podgląd bez
-            # sprawdzania NAS: nazwa celu jest tam tylko informacyjna)
-            n = 1
-            while not self.dry_run and os.path.lexists(dst):
-                dst = dst.with_name(f"{dst.stem}_{n}{dst.suffix}")
-                n += 1
-            self._log(f"TOSORT {src} -> {dst}")
-            if self._move(src, dst):
-                self.stats.tosorted += 1
-                # oznacz jako przeniesione w tym przebiegu — dedup go NIE skasuje
-                self._moved_to_tosort.add(os.path.normcase(str(dst)))

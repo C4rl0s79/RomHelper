@@ -20,6 +20,7 @@ Wszystko tu jest CZYSTE (bez dostępu do dysku/indeksu) — wejściem są obiekt
 (`DatGame`/`DatRom`), więc łatwo to przetestować i użyć w matcherze/rebuilderze.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 from typing import Dict, List, Sequence
 
@@ -116,8 +117,8 @@ def _by_name(entry) -> dict:
         m = {g.name: g for g in (getattr(entry, "games", None) or [])}
         try:
             entry._game_by_name = m
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.mamesets._by_name', _exc)
     return m
 
 
@@ -179,8 +180,8 @@ def is_arcade(entry) -> bool:
         v = has_parent_clone(getattr(entry, "games", None) or [])
         try:
             entry._is_arcade = v
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.mamesets.is_arcade', _exc)
     return bool(v)
 
 

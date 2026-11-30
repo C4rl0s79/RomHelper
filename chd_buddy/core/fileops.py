@@ -8,6 +8,7 @@ każda operacja plikowa jest widoczna.
 Kontrakt callbacku: on_progress(done_bytes, total_bytes, label).
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import re
@@ -86,8 +87,8 @@ def atomic_write_text(path, text: str, *, backup: bool = False,
                     os.fsync(f.fileno())
                 if btmp.stat().st_size > 0:
                     os.replace(btmp, p.with_name(p.name + ".bak"))
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.fileops.atomic_write_text', _exc)
     os.replace(tmp, p)
     return p
 
@@ -118,8 +119,8 @@ def copy_with_progress(src, dst, on_progress: Optional[ProgCB] = None,
                 on_progress(done, total, label)
     try:
         shutil.copystat(src, dst)
-    except OSError:
-        pass
+    except OSError as _exc:
+        log_suppressed('core.fileops.copy_with_progress', _exc)
     return done
 
 
@@ -189,8 +190,8 @@ def copy_parallel(src, dst, on_progress: Optional[ProgCB] = None,
                       f"(plik {got} B)")
     try:
         shutil.copystat(src, dst)
-    except OSError:
-        pass
+    except OSError as _exc:
+        log_suppressed('core.fileops.copy_parallel', _exc)
     return size
 
 
@@ -292,8 +293,8 @@ def move_with_progress(src, dst, on_progress: Optional[ProgCB] = None,
             replace_rw(src, dst)
             return
         raise
-    except OSError:
-        pass                        # cross-device — kopiujemy niżej
+    except OSError as _exc:
+        log_suppressed('core.fileops.move_with_progress', _exc)                        # cross-device — kopiujemy niżej
     tmp = dst.with_name(dst.name + ".chdbuddy_move_tmp")
     try:
         # WYSYŁKA = JEDEN strumień. Równoległy zapis w różne miejsca pliku na
@@ -314,18 +315,18 @@ def move_with_progress(src, dst, on_progress: Optional[ProgCB] = None,
             except OSError:
                 try:
                     tmp.unlink()
-                except OSError:
-                    pass
+                except OSError as _exc:
+                    log_suppressed('core.fileops.move_with_progress', _exc)
         if not sent:
             copy_with_progress(src, tmp, on_progress, label, chunk=UPLOAD_CHUNK)
         replace_rw(tmp, dst)
     except BaseException:
         try:
             tmp.unlink()
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.fileops.move_with_progress', _exc)
         raise
     try:
         unlink_rw(src)              # źródło usuwamy dopiero po udanej kopii
-    except OSError:
-        pass
+    except OSError as _exc:
+        log_suppressed('core.fileops.move_with_progress', _exc)

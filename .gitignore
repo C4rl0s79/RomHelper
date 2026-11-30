@@ -5,8 +5,7 @@ __pycache__/
 build/
 dist/
 
-# --- Testy (nie należą do publikowanego repo — absolutne minimum) ---
-tests/
+# --- Cache testów i narzędzi deweloperskich ---
 .eggs/
 .pytest_cache/
 .mypy_cache/
@@ -18,6 +17,9 @@ venv/
 # Trwały indeks plików (SQLite) — generowany obok exe/projektu.
 chd_buddy_index.sqlite3
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+chd_buddy_cache.sqlite3*
 # Cache parsowania DAT-ów i stanu raportu.
 *.pkl
 dat_parse_cache.pkl
