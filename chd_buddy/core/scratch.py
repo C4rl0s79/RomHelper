@@ -7,6 +7,7 @@ miejsce. Wybieramy dysk z największym zapasem (najpierw preferowany), tworzymy
 tam katalog `chdbuddy_scratch`.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import shutil
@@ -75,8 +76,8 @@ def resilient_dir(preferred, log=None) -> Path:
                 if log:
                     log(f"scratch: RAM dysk odtworzony {root}.")
                 return q
-    except Exception:
-        pass
+    except Exception as _exc:
+        log_suppressed('core.scratch.resilient_dir', _exc)
     if log:
         log("scratch: używam systemowego temp (RAM dysk niedostępny).")
     q = _mk(Path(tempfile.gettempdir()) / _SCRATCH_NAME)
@@ -127,8 +128,8 @@ def pick_scratch_root(need_bytes: int, prefer: Optional[str] = None,
             p.mkdir(parents=True, exist_ok=True)
             _log(f"scratch: katalog temp z ustawień {fallback}.")
             return p
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.scratch.pick_scratch_root', _exc)
     # preferowany, jeśli sam ma dość miejsca — bez przeskakiwania na inny dysk
     if prefer and _free(str(prefer)) >= need:
         p = Path(prefer) / _SCRATCH_NAME
@@ -136,8 +137,8 @@ def pick_scratch_root(need_bytes: int, prefer: Optional[str] = None,
             p.mkdir(parents=True, exist_ok=True)
             _log(f"scratch: dysk fizyczny (obok pliku) {prefer}.")
             return p
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.scratch.pick_scratch_root', _exc)
     best: Optional[str] = None
     best_free = -1
     for root in _candidate_roots(prefer):

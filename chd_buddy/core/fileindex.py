@@ -21,6 +21,7 @@ symlinków). Windows nie rozróżnia wielkości liter, ale nasz własny skan
 produkuje spójne ścieżki, więc UNIQUE po ścieżce wystarcza.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import hashlib
 import os
@@ -34,6 +35,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Iterator, Optional
 
 from .fileops import replace_rw, unlink_rw
+from .db import close_sqlite, open_sqlite
 from .settings import app_base_dir
 from . import netguard
 from .storage import same_volume
@@ -120,274 +122,22 @@ def default_db_path() -> Path:
     return app_base_dir() / INDEX_DB_FILENAME
 
 
-def count_files(root: Path, cancel=None, skip_dirs: Optional[set] = None) -> int:
-    """Szybko liczy pliki pod `root` (sam scandir, bez stat/hashowania) — daje
-    MIANOWNIK do paska „plik X z Y". Pomija artefakty tymczasowe i NIE wchodzi
-    w dowiązane katalogi (jak `_walk`).
+from .fileindex_scan import (  # noqa: F401
+    DupGroup,
+    HashAborted,
+    ScanStats,
+    _TEMP_DIR_PREFIXES,
+    _TEMP_FILE_MARKERS,
+    _is_temp_artifact,
+    _list_dir,
+    _prefix_bounds,
+    _walk,
+    count_files,
+    hash_file,
+    is_reparse_stat,
+    unlink_tracked,
+)
 
-    `skip_dirs` — normcase-owe ścieżki poddrzew liczonych OSOBNO (nie schodzimy
-    w nie), by mianownik zgadzał się z faktycznym zakresem skanu (ten sam wyjątek
-    co w `scan`), inaczej pasek nie dobija do 100%."""
-    n = 0
-    stack = [Path(root)]
-    while stack:
-        if cancel is not None and cancel.is_set():
-            break
-        d = stack.pop()
-        try:
-            it = os.scandir(d)
-        except OSError:
-            continue
-        with it:
-            for e in it:
-                try:
-                    is_dir = e.is_dir(follow_symlinks=False)
-                except OSError:
-                    continue
-                if _is_temp_artifact(e.name, is_dir):
-                    continue
-                if is_dir:
-                    try:
-                        if is_reparse_stat(e.stat(follow_symlinks=False)):
-                            continue          # link do katalogu — nie wchodzimy
-                    except OSError:
-                        continue
-                    if skip_dirs and os.path.normcase(e.path) in skip_dirs:
-                        continue              # liczone osobno (Faza 1)
-                    stack.append(Path(e.path))
-                else:
-                    n += 1
-    return n
-
-
-class HashAborted(Exception):
-    """Hashowanie przerwane przez użytkownika (cancel) w trakcie czytania."""
-
-
-def hash_file(path: Path, on_progress=None, cancel=None) -> tuple[str, str, str]:
-    """Liczy (crc32, md5, sha1) w jednym przebiegu po pliku.
-
-    on_progress(done_bytes, total_bytes) — wołane co porcję, żeby GUI pokazało
-    postęp BAJTOWY w obrębie jednego wielkiego pliku (CHD/ISO/RVZ po kilka GB,
-    gdzie samo liczenie sum trwa minuty).
-
-    cancel — threading.Event: sprawdzany co blok; ustawiony → HashAborted (żeby
-    „Przerwij" reagował także W ŚRODKU wielkiego pliku, nie dopiero po nim)."""
-    crc = 0
-    md5 = hashlib.md5()
-    sha1 = hashlib.sha1()
-    try:
-        total = os.path.getsize(path)
-    except OSError:
-        total = 0
-    done = 0
-    with open(path, "rb") as fh:
-        while True:
-            if cancel is not None and cancel.is_set():
-                raise HashAborted()
-            chunk = fh.read(_HASH_CHUNK)
-            if not chunk:
-                break
-            crc = zlib.crc32(chunk, crc)
-            md5.update(chunk)
-            sha1.update(chunk)
-            if on_progress is not None:
-                done += len(chunk)
-                on_progress(done, total)
-    return f"{crc & 0xFFFFFFFF:08x}", md5.hexdigest(), sha1.hexdigest()
-
-
-def unlink_tracked(path, index=None) -> bool:
-    """Kasuje plik i jego wpis w indeksie. True = skasowany TERAZ; False =
-    pliku już nie było (skasował go wcześniej ten przebieg — np. rodzic po
-    konwersji, zanim dziecko z tym samym źródłem do niego doszło): to nie
-    błąd, wpis indeksu i tak znika (0.7.07). Inne błędy (blokada, prawa)
-    lecą dalej."""
-    try:
-        unlink_rw(path)
-        gone_now = True
-    except FileNotFoundError:
-        gone_now = False
-    if index is not None:
-        try:
-            index.remove_path(path)
-        except Exception:
-            pass
-    return gone_now
-
-
-def _prefix_bounds(prefix: str) -> tuple:
-    """(od, do) dla „ścieżka zaczyna się od `prefix`" jako ZAKRES na indeksie
-    ścieżki: `path >= od AND path < do` (0.7.06). Ta sama semantyka co
-    `substr(path, 1, len) = prefix` (porównanie bajtowe, z rozróżnieniem
-    wielkości liter), ale bez przeglądania całej tabeli."""
-    return prefix, prefix[:-1] + chr(ord(prefix[-1]) + 1)
-
-
-def is_reparse_stat(st: os.stat_result) -> bool:
-    """Czy wpis to reparse point (symlink/junction) — po lstat."""
-    if stat_mod.S_ISLNK(st.st_mode):
-        return True
-    attrs = getattr(st, "st_file_attributes", 0)
-    reparse = getattr(stat_mod, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
-    return bool(attrs & reparse)
-
-
-# Artefakty robocze kombajnu — NIGDY nie indeksowane (żywe pliki tymczasowe
-# naprawy/ekstrakcji/dedupu nie mogą stać się kandydatami dopasowania).
-_TEMP_DIR_PREFIXES = ("chdbuddy_", "chddeep_", "chd_buddy_", ".rh_upload_")
-_TEMP_FILE_MARKERS = (".rtcheck.", ".chdbuddy_extract_tmp",
-                      ".chdbuddy_dedup_tmp", ".chd_tmp", ".json.tmp",
-                      # przerwana wysyłka / podmiana symlinku na hardlink —
-                      # resztki NIE mogą trafić do indeksu jako zwykłe pliki
-                      ".chdbuddy_move_tmp", ".rh_hardlink_tmp",
-                      ".chdbuddy_rebuild_tmp")
-
-
-def _is_temp_artifact(name: str, is_dir: bool) -> bool:
-    low = name.lower()
-    if is_dir:
-        return low.startswith(_TEMP_DIR_PREFIXES)
-    return (low.startswith("chdbuddy_tmp_")
-            or any(m in low for m in _TEMP_FILE_MARKERS))
-
-
-def _list_dir(d: Path) -> list:
-    """Jeden katalog: [(ścieżka, lstat, czy_katalog, czy_link)] bez plików
-    tymczasowych kombajnu. Na Windows `DirEntry.stat(follow_symlinks=False)`
-    bierze dane z listingu (bez dodatkowej rundy SMB). OSError z scandir leci
-    wyżej (obsługa zaniku sieci w obchodzie)."""
-    out = []
-    with os.scandir(d) as it:
-        entries = list(it)
-    for e in entries:
-        try:
-            st = e.stat(follow_symlinks=False)
-            is_dir = e.is_dir(follow_symlinks=False)
-        except OSError:
-            continue
-        if _is_temp_artifact(e.name, is_dir):
-            continue
-        out.append((Path(e.path), st, is_dir, is_reparse_stat(st)))
-    return out
-
-
-def _walk(root: Path, skip_dirs: Optional[set] = None, cancel=None,
-          workers: int = 1) -> Iterator[tuple[Path, os.stat_result, bool]]:
-    """Rekurencyjny scandir; yielduje (ścieżka, lstat, czy_link).
-
-    W linkowane katalogi NIE wchodzi (yielduje je jako linki) — inaczej
-    zdeduplikowana kolekcja byłaby liczona wielokrotnie. Katalogi i pliki
-    tymczasowe kombajnu są pomijane w całości.
-
-    `skip_dirs` — zbiór ścieżek (normcase, absolutne) katalogów, w które NIE
-    schodzimy (np. już przeskanowane w tej samej rundzie z innego korzenia).
-    Sam pokrywający korzeń zostaje przeskanowany, tylko te podkatalogi pomijamy
-    — bez utraty pokrycia reszty drzewa (ważne: pominięte pliki NIE są liczone
-    jako widziane, więc nie stają się „duchami").
-
-    `workers` > 1 — katalogi listowane RÓWNOLEGLE (NAS: każdy scandir to
-    runda sieciowa ~33 ms przez Tailscale; tysiące katalogów gier bin/cue
-    szeregowo = minuty samego czekania). Kolejność plików wtedy dowolna.
-    """
-    def _dispatch(listing, push):
-        for path, st, is_dir, link in listing:
-            if is_dir:
-                if link:
-                    yield path, st, True
-                elif skip_dirs and os.path.normcase(str(path)) in skip_dirs:
-                    continue                   # już przeskanowany osobno
-                else:
-                    push(path)
-            else:
-                yield path, st, link
-
-    def _net_retry(d, err) -> Optional[bool]:
-        """NAS zniknął (uśpienie laptopa, restart routera)? — czekaj i
-        przeczytaj katalog PONOWNIE; pominięcie oznaczyłoby całe drzewo jako
-        „brakujące". True = ponów, False = koniec obchodu (przerwane czekanie
-        — skan zauważy przerwanie i niczego nie oznaczy jako brak), None =
-        zwykły błąd katalogu (pomiń)."""
-        if netguard.is_net_error(err) or not netguard.alive(d):
-            return bool(netguard.wait_until_back([d], cancel=cancel))
-        return None
-
-    if workers <= 1:
-        stack = [root]
-        while stack:
-            d = stack.pop()
-            try:
-                listing = _list_dir(d)
-            except OSError as err:
-                r = _net_retry(d, err)
-                if r:
-                    stack.append(d)
-                elif r is False:
-                    return
-                continue
-            yield from _dispatch(listing, stack.append)
-        return
-
-    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-    ex = ThreadPoolExecutor(max_workers=workers)
-    pending: dict = {}
-
-    def push(d):
-        pending[ex.submit(_list_dir, d)] = d
-
-    try:
-        push(root)
-        while pending:
-            if cancel is not None and cancel.is_set():
-                return
-            done, _ = wait(list(pending), timeout=0.5,
-                           return_when=FIRST_COMPLETED)
-            for fut in done:
-                d = pending.pop(fut)
-                try:
-                    listing = fut.result()
-                except OSError as err:
-                    r = _net_retry(d, err)
-                    if r:
-                        push(d)
-                    elif r is False:
-                        return
-                    continue
-                yield from _dispatch(listing, push)
-    finally:
-        ex.shutdown(wait=False, cancel_futures=True)
-
-
-@dataclass
-class ScanStats:
-    seen: int = 0          # wszystkie napotkane wpisy (pliki + linki)
-    hashed: int = 0        # policzone od nowa
-    unchanged: int = 0     # zgodny (rozmiar, mtime) => sumy z bazy
-    links: int = 0         # zarejestrowane symlinki/junctions
-    filtered: int = 0      # pominięte filtrem rozszerzeń
-    missing: int = 0       # oznaczone jako nieobecne pod korzeniem
-    errors: int = 0        # błędy odczytu
-    bytes_hashed: int = 0
-    adopted: int = 0       # przeniesione pliki przejęte z bazy (bez czytania)
-    oversize_moved: int = 0   # obce (za duże) przeniesione do ToSort (rename)
-    cancelled: bool = False   # przerwany przez użytkownika (postęp zapisany)
-
-    def summary(self) -> str:
-        if self.cancelled:
-            return (f"PRZERWANY — plików {self.seen}, policzono {self.hashed} "
-                    f"({self.bytes_hashed / 2**30:.2f} GiB), zapisane")
-        return (f"plików {self.seen}, policzono {self.hashed} "
-                f"({self.bytes_hashed / 2**30:.2f} GiB), bez zmian {self.unchanged}, "
-                f"przejęte po przenosinach {self.adopted}, "
-                f"obce→ToSort {self.oversize_moved}, "
-                f"linki {self.links}, brakujące {self.missing}, błędy {self.errors}")
-
-
-@dataclass
-class DupGroup:
-    sha1: str
-    size: int
-    paths: list[str] = field(default_factory=list)
 
 
 class FileIndex:
@@ -396,8 +146,7 @@ class FileIndex:
     def __init__(self, db_path: Path | None = None):
         self.db_path = Path(db_path) if db_path else default_db_path()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(str(self.db_path))
-        self._db.row_factory = sqlite3.Row
+        self._db = open_sqlite(self.db_path, timeout=30.0)
         # cache dopasowania w PAMIĘCI (słowniki po sumach) — dziesiątki tysięcy
         # zapytań SELECT przy matchingu całej kolekcji to minuty; wczytanie
         # indeksu raz i dopasowanie w RAM to sekundy. None => nieaktywny.
@@ -412,50 +161,50 @@ class FileIndex:
         try:
             self._db.execute(
                 "ALTER TABLE files ADD COLUMN deep_fail INTEGER NOT NULL DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         try:
             self._db.execute(
                 "ALTER TABLE files ADD COLUMN bad_container "
                 "INTEGER NOT NULL DEFAULT -1")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         try:
             self._db.execute(
                 "ALTER TABLE files ADD COLUMN bad_zip_method "
                 "INTEGER NOT NULL DEFAULT -1")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         try:
             # 0.6.95: zip jest TorrentZipem (1) / nie (0) / nie sprawdzono (-1)
             self._db.execute(
                 "ALTER TABLE files ADD COLUMN tz INTEGER NOT NULL DEFAULT -1")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         try:
             self._db.execute(
                 "ALTER TABLE files ADD COLUMN layout_ok "
                 "INTEGER NOT NULL DEFAULT -1")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         for _col in ("cd_tracks", "cd_typed"):
             try:
                 self._db.execute(f"ALTER TABLE files ADD COLUMN {_col} "
                                  "INTEGER NOT NULL DEFAULT -1")
-            except sqlite3.OperationalError:
-                pass                   # kolumna już jest
+            except sqlite3.OperationalError as _exc:
+                log_suppressed('core.fileindex.FileIndex.__init__', _exc)                   # kolumna już jest
         try:
             self._db.execute("ALTER TABLE files ADD COLUMN link_of "
                              "TEXT NOT NULL DEFAULT ''")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         # SHA-1 z NAGŁÓWKA CHD (chdman info „SHA1") = suma dysku w DAT-ach
         # MAME/dir2dat (`<disk sha1>`); '' = jeszcze nie odczytany
         try:
             self._db.execute("ALTER TABLE files ADD COLUMN chd_sha1 "
                              "TEXT NOT NULL DEFAULT ''")
-        except sqlite3.OperationalError:
-            pass                       # kolumna już jest
+        except sqlite3.OperationalError as _exc:
+            log_suppressed('core.fileindex.FileIndex.__init__', _exc)                       # kolumna już jest
         self._db.execute("CREATE INDEX IF NOT EXISTS idx_files_chd_sha1 "
                          "ON files(chd_sha1)")
         # 0.7.04: wyszukiwanie ścieżki BEZ rozróżniania wielkości liter (jak
@@ -480,8 +229,8 @@ class FileIndex:
             for o in olds:
                 self._db.execute("DELETE FROM members WHERE archive=?", (o,))
                 self._db.execute("DELETE FROM files WHERE path=?", (o,))
-        except sqlite3.Error:
-            pass
+        except sqlite3.Error as _exc:
+            log_suppressed('core.fileindex.FileIndex._drop_case_twins', _exc)
 
     def _retarget_links(self, old_key: str, new_key: str = "") -> None:
         """Wpisy `link_of` wskazujące na `old_key`: po PRZENIESIENIU celu →
@@ -491,13 +240,13 @@ class FileIndex:
         n = os.path.normcase(os.path.abspath(new_key)) if new_key else ""
         try:
             self._db.execute("UPDATE files SET link_of=? WHERE link_of=?", (n, o))
-        except sqlite3.Error:
-            pass
+        except sqlite3.Error as _exc:
+            log_suppressed('core.fileindex.FileIndex._retarget_links', _exc)
 
     # --- cykl życia ---------------------------------------------------------
 
     def close(self) -> None:
-        self._db.close()
+        close_sqlite(self._db, checkpoint=True)
 
     def __enter__(self) -> "FileIndex":
         return self

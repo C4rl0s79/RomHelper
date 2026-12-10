@@ -6,6 +6,7 @@ to katalog projektu. Jeśli miejsce docelowe jest tylko-do-odczytu,
 robimy fallback na katalog obok skryptu / bieżący i logujemy ostrzeżenie.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import json
 import sys
@@ -130,9 +131,9 @@ class Settings:
     ramdisk_size_gb: int = 40
     ramdisk_letter: str = "R"
     # Przy starcie proś o podniesienie CAŁEGO programu do administratora (UAC).
-    # DOMYŚLNIE WŁĄCZONE: symlinki (używane stale) wymagają admina, gdy tryb
-    # dewelopera Windows jest wyłączony. Bez admina RAM-dysk ImDisk i tak da się
-    # utworzyć (osobny prompt UAC), ale symlinki nie powstaną.
+    # DOMYŚLNIE WŁĄCZONE: jeden prompt UAC przy starcie daje jednocześnie
+    # symlinki (gdy tryb dewelopera Windows jest wyłączony) i RAM-dysk ImDisk
+    # bez osobnego UAC. Odmowa UAC pozwala pracować dalej bez admina.
     auto_elevate: bool = True
     # Opcje naprawy Kombajnu (checkboxy w pasku) — trwałe między sesjami.
     fix_clean: bool = False          # nieznane → ToSort
@@ -253,8 +254,8 @@ class Settings:
             ram = active_root()
             if ram is not None:
                 return ram
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.settings.Settings.resolved_work_dir', _exc)
         if self.scratch_dir and Path(self.scratch_dir).is_dir():
             return Path(self.scratch_dir)
         return src.parent

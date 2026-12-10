@@ -14,6 +14,7 @@ Odbudowa per gra:
 5. dopiero po sukcesie podmiana starego pliku i aktualizacja indeksu.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import hashlib
 import os
@@ -268,8 +269,8 @@ def _rb_build(payload, gathered):
         nth = max(1, pool // act)
         try:
             settings = _dc.replace(settings, threads=nth)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.chdrebuild._rb_build', _exc)
         log(f"   kompresja: {nth} wątków chdman (trwa {act} kompresji naraz)")
     try:
         out = fixer.create_from_source(
@@ -294,8 +295,8 @@ def _rb_build(payload, gathered):
     _free_sources(payload.get("scratch"), new_chd)
     try:
         payload["_cost_now"] = new_chd.stat().st_size + (64 << 20)
-    except OSError:
-        pass
+    except OSError as _exc:
+        log_suppressed('core.chdrebuild._rb_build', _exc)
     return new_chd
 
 
@@ -311,8 +312,8 @@ def _free_sources(scratch, keep: Path) -> None:
             if os.path.normcase(fp) != keep_n:
                 try:
                     unlink_rw(fp)
-                except OSError:
-                    pass
+                except OSError as _exc:
+                    log_suppressed('core.chdrebuild._free_sources', _exc)
 
 
 def _rb_upload(payload, built):
@@ -452,7 +453,8 @@ def rebuild_bad_chds(
                 _cw = getattr(settings, "convert_workers", 0) or 0
                 _bw = (max(1, min(int(_cw), _logical)) if _cw and int(_cw) > 0
                        else max(1, min(8, _logical // 2)))
-                def _ram_wait(p, used, budget, _last={"t": 0.0}):
+                _last = {"t": 0.0}
+                def _ram_wait(p, used, budget):
                     # pasek POBIERANIA pokazuje, że czeka na RAM (a nie znika)
                     import time as _t
                     if slot is None:
@@ -549,8 +551,8 @@ def rebuild_bad_chds(
                 if index is not None:
                     try:
                         index.set_bad_container(chd_path, 0)
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        log_suppressed('core.chdrebuild.rebuild_bad_chds._dispatch', _exc)
                 return False
             iso_rom = data[0]
         else:
@@ -561,8 +563,8 @@ def rebuild_bad_chds(
                     try:
                         index.set_bad_container(chd_path, 0)
                         index.set_layout_ok(chd_path, 1)
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        log_suppressed('core.chdrebuild.rebuild_bad_chds._dispatch', _exc)
                 return False
             cue_bytes = lib.load(cue_rom.sha1)
             if cue_bytes is None:
@@ -658,8 +660,8 @@ def rebuild_bad_chds(
             index.set_bad_container(chd_path, 0)
             if kind != "dvd":
                 index.set_layout_ok(chd_path, 1)
-        except Exception:
-            pass
+        except Exception as _exc:
+            log_suppressed('core.chdrebuild.rebuild_bad_chds._mark_ok', _exc)
 
     targets: list = []          # (chd_path, game_name, hit)
     skipped_done = 0            # już potwierdzone jako poprawne (bez NAS)
@@ -991,8 +993,8 @@ def _rebuild_dvd_one(chd_path: Path, game_name: str, iso_rom, chd, settings,
         if index is not None:
             try:
                 index.set_bad_container(chd_path, 0)
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.chdrebuild._rebuild_dvd_one', _exc)
         return
     log(f"ODBUDOWA CD→DVD: {chd_path}  →  {chd_path} (w miejscu)  "
         f"[{game_name}]")
@@ -1065,8 +1067,8 @@ def _rebuild_one(chd_path: Path, game_name: str, data, cue_rom, lib, chd,
             try:
                 index.set_bad_container(chd_path, 0)
                 index.set_layout_ok(chd_path, 1)   # następnym razem bez NAS
-            except Exception:
-                pass
+            except Exception as _exc:
+                log_suppressed('core.chdrebuild._rebuild_one', _exc)
         return                              # kontener już kanoniczny
     cue_bytes = lib.load(cue_rom.sha1)
     if cue_bytes is None:

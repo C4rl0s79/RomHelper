@@ -9,6 +9,7 @@ Kluczowe różnice względem naiwnego podejścia:
 - Obsługa anulowania przez terminate()/kill() na uchwycie procesu.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import re
@@ -45,6 +46,17 @@ class CHDManNotFound(FileNotFoundError):
     pass
 
 
+class CHDManLaunchError(OSError):
+    """Błąd uruchomienia procesu chdman (np. uszkodzony plik lub WinError 193)."""
+
+    @classmethod
+    def from_oserror(cls, e: OSError, binary: str) -> "CHDManLaunchError":
+        winerr = getattr(e, "winerror", None)
+        if winerr is not None:
+            return cls(e.errno, e.strerror or str(e), binary, winerr)
+        return cls(e.errno, e.strerror or str(e), binary)
+
+
 class CHDMan:
     """Cienka warstwa nad binarką chdman(.exe)."""
 
@@ -68,14 +80,17 @@ class CHDMan:
         return {}
 
     def _run(self, args: list[str]) -> CHDManResult:
-        proc = subprocess.run(
-            [self.binary, *args],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            **self._no_window_kwargs(),
-        )
+        try:
+            proc = subprocess.run(
+                [self.binary, *args],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                **self._no_window_kwargs(),
+            )
+        except OSError as e:
+            raise CHDManLaunchError.from_oserror(e, self.binary) from e
         return CHDManResult(
             ok=proc.returncode == 0,
             stdout=proc.stdout,
@@ -128,13 +143,16 @@ class CHDMan:
         cancel_event: Optional[threading.Event] = None,
     ) -> CHDManResult:
         """Uruchamia polecenie z parsowaniem postępu w czasie rzeczywistym."""
-        proc = subprocess.Popen(
-            [self.binary, *args],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            bufsize=0,
-            **self._no_window_kwargs(),
-        )
+        try:
+            proc = subprocess.Popen(
+                [self.binary, *args],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                bufsize=0,
+                **self._no_window_kwargs(),
+            )
+        except OSError as e:
+            raise CHDManLaunchError.from_oserror(e, self.binary) from e
         captured: list[str] = []
         assert proc.stdout is not None
         try:
@@ -170,8 +188,8 @@ class CHDMan:
     def _terminate(proc: subprocess.Popen) -> None:
         try:
             proc.terminate()
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.chdman.CHDMan._terminate', _exc)
 
     # --- Polecenia informacyjne -------------------------------------------
 
@@ -180,8 +198,8 @@ class CHDMan:
         info = parse_info(res.stdout, path)
         try:
             info.file_bytes = path.stat().st_size
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.chdman.CHDMan.info', _exc)
         if not res.ok and not info.version:
             info.raw_info = (res.stdout or "") + (res.stderr or "")
         return info

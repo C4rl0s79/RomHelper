@@ -22,6 +22,7 @@ Priorytet w obrębie platformy (od najważniejszego):
    tłumaczenia) linkują z niego.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import json
 import os
@@ -125,8 +126,8 @@ def _sidecar_meta(dat: Path, cache: dict) -> dict:
                     continue
                 if isinstance(data, dict) and data.get("datName"):
                     by_name[data["datName"]] = data
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.datstore._sidecar_meta', _exc)
         cache[key] = by_name
     return cache[key].get(dat.name, {})
 
@@ -307,8 +308,8 @@ class DatStore:
                 line = line.strip()
                 if line and not line.startswith("#"):
                     out.append(line.lower())
-        except OSError:
-            pass
+        except OSError as _exc:
+            log_suppressed('core.datstore.DatStore._manual_priority', _exc)
         return out
 
     def _top_tier(self, p: Path) -> str:
@@ -400,34 +401,30 @@ class DatStore:
         return out
 
     def _sha1_cache_path(self) -> Path:
-        from .datcache import cache_dir
-        return cache_dir() / "dat_sha1_cache.pkl"
+        from .cachedb import default_cache_db_path
+        return default_cache_db_path()
 
     def _load_sha1_cache(self) -> dict:
-        import pickle
+        from .cachedb import CacheDB
         try:
-            with open(self._sha1_cache_path(), "rb") as f:
-                blob = pickle.load(f)
-            if isinstance(blob, dict) and blob.get("version") == 1:
-                return blob.get("hashes", {})
-        except (OSError, pickle.PickleError, EOFError, AttributeError):
-            pass
-        return {}
+            db = CacheDB(self._sha1_cache_path())
+            try:
+                return db.load_dat_set_hashes()
+            finally:
+                db.close()
+        except Exception:
+            return {}
 
     def _save_sha1_cache(self, hashes: dict, present: set[str]) -> None:
-        import pickle
-        hashes = {k: v for k, v in hashes.items() if k in present}   # prune
-        p = self._sha1_cache_path()
-        from .datcache import _drop_tmp, _tmp_for
-        tmp = _tmp_for(p)
+        from .cachedb import CacheDB
         try:
-            p.parent.mkdir(parents=True, exist_ok=True)
-            with open(tmp, "wb") as f:
-                pickle.dump({"version": 1, "hashes": hashes}, f,
-                            protocol=pickle.HIGHEST_PROTOCOL)
-            os.replace(tmp, p)
-        except (OSError, pickle.PickleError):
-            _drop_tmp(tmp)
+            db = CacheDB(self._sha1_cache_path())
+            try:
+                db.save_dat_set_hashes(hashes, present)
+            finally:
+                db.close()
+        except Exception as _exc:
+            log_suppressed('core.datstore.DatStore._save_sha1_cache', _exc)
 
     def _dedupe_collisions(self, files: list[Path], log,
                            sizes: dict[Path, int] | None = None,

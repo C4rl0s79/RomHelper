@@ -8,6 +8,7 @@ Przykłady:
   chd-buddy convert /roms/new --output /chd
 """
 from __future__ import annotations
+from .core.diag import log_suppressed
 
 import argparse
 import csv
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from .core import fixer, presets
 from .core.audit import audit_chd
-from .core.chdman import CHDMan, CHDManNotFound
+from .core.chdman import CHDMan, CHDManLaunchError, CHDManNotFound
 from .core.models import AuditVerdict, MediaType
 from .core.scanner import scan_paths
 from .core.settings import Settings
@@ -238,7 +239,7 @@ def cmd_dupes(args, settings: Settings) -> int:
             for p in g.paths:
                 print(f"    {p}")
         print(f"\nGrup: {len(groups)}, do odzyskania: {wasted / 2**30:.2f} GiB "
-              f"(uruchom 'dedup', by zastąpić duplikaty symlinkami)")
+              f"(użyj 'rebuild' lub Naprawy w GUI, by zastąpić duplikaty hardlinkami)")
     return 0
 
 
@@ -300,9 +301,10 @@ def _scan_level(args):
 
 
 def _maybe_deep_probe(idx, entries, args, settings: Settings) -> None:
-    """--chd-deep: identyfikuj pliki .chd względem DAT-ów (nagłówek, potem
-    ekstrakcja z fail-safe'ami chd_buddy). Wyniki zapisują się w indeksie."""
-    if not getattr(args, "chd_deep", False):
+    """--chd-deep / --scan-level full: identyfikuj pliki .chd względem DAT-ów
+    (nagłówek, potem ekstrakcja z fail-safe'ami chd_buddy). Wyniki zapisują się
+    w indeksie."""
+    if _scan_level(args)[1] != "deep":
         return
     from .core.matcher import deep_probe_chds
     chd = _make_chdman(settings)
@@ -328,10 +330,15 @@ def cmd_report(args, settings: Settings) -> int:
     if not entries:
         return 2
     rules = _load_rules(args)
-    skipped = [e.name for e in entries if rules.for_entry(e)["skip"]]
+    kept, skipped = [], []
+    for e in entries:
+        if rules.for_entry(e)["skip"]:
+            skipped.append(e.name)
+        else:
+            kept.append(e)
     if skipped:
         print(f"Pominięte regułą skip: {', '.join(skipped)}")
-        entries = [e for e in entries if e.name not in set(skipped)]
+    entries = kept
     from .core.dirrules import apply_rule_targets
     apply_rule_targets(entries, rules, Path(args.roms))
     with _open_index(args, settings) as idx:
@@ -369,6 +376,15 @@ def cmd_rebuild(args, settings: Settings) -> int:
     if dry:
         print("PODGLĄD (bez --yes nic nie zmieniam):")
     rules = _load_rules(args)
+    kept, skipped = [], []
+    for e in entries:
+        if rules.for_entry(e)["skip"]:
+            skipped.append(e.name)
+        else:
+            kept.append(e)
+    if skipped:
+        print(f"Pominięte regułą skip: {', '.join(skipped)}")
+    entries = kept
     from .core.dirrules import apply_rule_targets
     apply_rule_targets(entries, rules, Path(args.roms))
     with _open_index(args, settings) as idx:
@@ -689,8 +705,8 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             try:
                 stream.reconfigure(errors="replace")
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError) as _exc:
+                log_suppressed('cli.main', _exc)
     parser = build_parser()
     args = parser.parse_args(argv)
     settings = Settings.load()
@@ -703,10 +719,13 @@ def main(argv: list[str] | None = None) -> int:
     except CHDManNotFound as e:
         print(f"Błąd: {e}", file=sys.stderr)
         return 3
-    except OSError as e:
+    except CHDManLaunchError as e:
         print(f"Błąd uruchomienia chdman ('{settings.chdman_path or 'chdman'}'): {e}\n"
               f"Wskaż poprawny plik chdman.exe przez --chdman lub w ustawieniach.",
               file=sys.stderr)
+        return 3
+    except OSError as e:
+        print(f"Błąd systemu plików/OS: {e}", file=sys.stderr)
         return 3
 
 

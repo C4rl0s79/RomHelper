@@ -26,6 +26,7 @@ Koordynator jest GENERYCZNY (bez wiedzy o chdman/NAS) — operacje wstrzykiwane
 jako funkcje, więc daje się w całości przetestować na atrapach.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import threading
 from dataclasses import dataclass, field
@@ -168,8 +169,8 @@ class StagePipeline:
                     self._cv.release()
                     try:
                         self._on_wait(job.payload, used, self._ram_budget)
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        log_suppressed('core.convert_pipeline.StagePipeline._admit', _exc)
                     finally:
                         self._cv.acquire()
                 self._cv.wait(timeout=0.5)
@@ -315,8 +316,8 @@ class StagePipeline:
                 if self._on_wait is not None:
                     try:
                         self._on_wait(job.payload, -1, 0)
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        log_suppressed('core.convert_pipeline.StagePipeline._gather_loop._do', _exc)
                 return None
             job.gathered = self._gather(job.payload)
             return job.gathered

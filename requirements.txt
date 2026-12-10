@@ -15,3 +15,8 @@ py7zr>=0.21        # .7z / .zip
 
 # Dev:
 pytest>=8.0
+
+# Opcjonalne — ikony/boxarty i sprawdzanie aktualizacji emulatorów:
+Pillow>=10.0
+requests>=2.31
+ruff>=0.6

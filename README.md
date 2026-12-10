@@ -21,7 +21,7 @@ ROM Helper **does not include** these tools; it calls them. Details: [Required p
 | **ImDisk** ([Toolkit](https://sourceforge.net/projects/imdisk-toolkit/)) | Optional RAM disk for temporary CHD work | Temporary files go to a physical disk |
 | **7-Zip** | Optional, only for emulator updates delivered as `.7z` | Those updates fail (`.7z` files in your collection are still supported) |
 
-Put `chdman.exe` next to `ROM Helper.exe` or in your PATH. DolphinTool is found in your emulators folder. **No Python, Qt or .NET runtime is needed, and no administrator rights.**
+Put `chdman.exe` next to `ROM Helper.exe` or in your PATH. DolphinTool is found in your emulators folder. **No Python, Qt or .NET runtime is needed.** On Windows, the app requests elevation (UAC) by default on startup so symlinks and the optional ImDisk RAM disk work seamlessly; you can decline UAC or disable auto-elevation in settings (hardlinks on the same volume work without administrator rights).
 
 ---
 
@@ -34,7 +34,7 @@ Put `chdman.exe` next to `ROM Helper.exe` or in your PATH. DolphinTool is found 
 - **One physical copy per game.** The order of your DAT folders (e.g. `ROMS` → `No-Intro` → `1G1R`) decides where the file lives. Lower sets get hardlinks.
 - **CHD repair:** detects DVD games packed as CD, and CHDs whose track layout does not match the DAT, and rebuilds them (Redump cue sheets supported).
 - **Arcade sets** in split / non-merged / merged format, with BIOS sets kept separate.
-- **Fan translations** can be swapped into the slot of the original game. Originals are kept in ToSort and the swap can be undone.
+- **Fan translations** (single-file games) can be swapped into the slot of the original game. Originals are kept in ToSort and the swap can be undone.
 - **Extras:** update a game to a newer dump, box-art icons, `.lnk` shortcuts with the right emulator command line, `.m3u` playlists, BIOS installer, emulator updater.
 
 ## Quick start

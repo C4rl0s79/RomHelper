@@ -5,8 +5,7 @@ __pycache__/
 build/
 dist/
 
-# --- Testy (nie należą do publikowanego repo — absolutne minimum) ---
-tests/
+# --- Cache testów i narzędzi deweloperskich ---
 .eggs/
 .pytest_cache/
 .mypy_cache/
@@ -18,10 +17,15 @@ venv/
 # Trwały indeks plików (SQLite) — generowany obok exe/projektu.
 chd_buddy_index.sqlite3
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+chd_buddy_cache.sqlite3*
 # Cache parsowania DAT-ów i stanu raportu.
 *.pkl
 dat_parse_cache.pkl
+dat_parse_cache/
 report_state_cache.pkl
+report_states/
 # Crash-log (w trybie dev idzie do temp; ten wpis łapie starsze wersje).
 chd_buddy_crash.log
 *.log
@@ -30,10 +34,14 @@ libretro_cache/
 
 # --- Ustawienia lokalne (przenośne — obok exe, nie w repo) ---
 chd_buddy_settings.json
+chd_buddy_settings.json.bak
 emu_versions.json
 
-# --- Claude Code (lokalne ustawienia per-użytkownik) ---
-.claude/settings.local.json
+# --- Pliki robocze / agentowe (lokalne, nie do repo) ---
+.claude/
+CLAUDE.md
+CLI_HANDOFF.md
+romhelper-refactor.patch
 
 # --- IDE / OS ---
 .vscode/
@@ -41,3 +49,6 @@ emu_versions.json
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Graphify context folder
+graphify-out/

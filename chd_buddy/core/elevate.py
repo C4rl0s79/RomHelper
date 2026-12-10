@@ -6,6 +6,7 @@ Zasada programu: gdy symlinku NIE DA SIĘ utworzyć — NIC nie kopiujemy w zami
 (żadnych duplikatów zapychających dysk), miejsce po prostu zostaje puste.
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 import sys
@@ -51,8 +52,8 @@ def can_symlink(probe_dir: Path | None = None) -> bool:
             try:
                 if p.is_symlink() or p.exists():
                     os.unlink(p)
-            except OSError:
-                pass
+            except OSError as _exc:
+                log_suppressed('core.elevate.can_symlink', _exc)
     return ok
 
 
@@ -91,11 +92,17 @@ def relaunch_as_admin() -> bool:
     exe = sys.executable or ""
     if not exe:
         return False
-    # uruchamiamy modułowo, tak jak startuje GUI: pythonw -m chd_buddy.main
     # `--no-elevate` = twardy stop pętli: podniesiony proces już nie próbuje
     # podnosić się ponownie (poza kontrolą is_admin, na wszelki wypadek).
-    args = "-m chd_buddy.main --no-elevate"
-    workdir = str(Path(__file__).resolve().parents[2])
+    if getattr(sys, "frozen", False):
+        # build PyInstaller (ROM Helper.exe): bez `-m chd_buddy.main`,
+        # katalog roboczy obok .exe (nie w tymczasowym _MEIPASS).
+        args = "--no-elevate"
+        workdir = str(Path(exe).resolve().parent)
+    else:
+        # start ze źródeł: pythonw -m chd_buddy.main
+        args = "-m chd_buddy.main --no-elevate"
+        workdir = str(Path(__file__).resolve().parents[2])
     try:
         rc = ctypes.windll.shell32.ShellExecuteW(
             None, "runas", exe, args, workdir, 1)

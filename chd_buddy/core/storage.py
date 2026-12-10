@@ -6,6 +6,7 @@ głowicy). Auto-wykrywanie (Windows: typ dysku / ścieżka UNC) + ręczne nadpis
 per katalog z GUI (przełącznik „na NAS / lokalny").
 """
 from __future__ import annotations
+from .diag import log_suppressed
 
 import os
 
@@ -30,8 +31,8 @@ def _auto_kind(path: str) -> str:
             # GetDriveTypeW: 4 = DRIVE_REMOTE (sieć)
             if ctypes.windll.kernel32.GetDriveTypeW(root) == 4:
                 return "nas"
-    except Exception:
-        pass
+    except Exception as _exc:
+        log_suppressed('core.storage._auto_kind', _exc)
     return "ssd"
 
 
@@ -81,8 +82,8 @@ def same_volume(a, b) -> bool:
         sb = os.stat(b).st_dev
         if sa and sb:
             return sa == sb
-    except OSError:
-        pass
+    except OSError as _exc:
+        log_suppressed('core.storage.same_volume', _exc)
     pa = os.path.abspath(str(a))
     pb = os.path.abspath(str(b))
     da = os.path.splitdrive(pa)[0].lower()
