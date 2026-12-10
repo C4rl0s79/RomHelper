@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .i18n import tr
+from .levels import FixLevel, fix_verify_in_place
 
 LogCB = Callable[[str], None]
 
@@ -40,6 +41,7 @@ class RepairOptions:
     convert: bool = True
     make_links: bool = True
     dry: bool = True
+    fix_level: FixLevel = FixLevel.NORMAL
 
 
 def _save_state(reports, log: LogCB) -> None:
@@ -168,6 +170,78 @@ def repair_collection(opts: RepairOptions, settings, entries, idx, *,
     # (skip=false); wynik odzwierciedla stan indeksu, więc gry już naprawione
     # (HAVE) wypadają → WZNAWIANIE.
     _enabled = [e for e in _ents if not rules.for_entry(e)["skip"]]
+    if fix_verify_in_place(opts.fix_level) and not cancel.is_set():
+        # Poziom PEŁNY (FixLevel.FULL): przelicz sumy plików już na miejscu
+        # (wykrywa ciche uszkodzenia / bitrot mimo niezmienionego size+mtime).
+        verify_dirs: list[Path] = []
+        seen_vd: set[str] = set()
+        for e in _enabled:
+            td = getattr(e, "target_dir", None)
+            if td and Path(td).is_dir():
+                k = os.path.normcase(os.path.abspath(str(td)))
+                if k not in seen_vd:
+                    seen_vd.add(k)
+                    verify_dirs.append(Path(td))
+        if verify_dirs:
+            # Próbnik CHD (jeśli chdman dostępny) + migawka znanych sum CHD:
+            # jeśli kontener .chd ma po re-hashu ten sam SHA-1 (brak bitrotu),
+            # zachowujemy jego data_sha1 i metadane (kluczowe dla CD-CHD
+            # zidentyfikowanych głęboką ekstrakcją — inaczej `clean=True`
+            # wyniósłby poprawne CHD do ToSort).
+            _vprober = None
+            try:
+                from .chdman import CHDMan as _CHDMan
+                _vchd = _CHDMan(settings.chdman_path or None)
+
+                def _vprober(p: Path):
+                    inf = _vchd.info(p)
+                    return (inf.data_sha1 or inf.sha1 or "",
+                            getattr(inf, "cd_tracks", -1),
+                            1 if getattr(inf, "is_cd_typed", False) else 0)
+            except Exception:
+                _vprober = None
+            log(f"Poziom naprawy PEŁNY: ponowna weryfikacja plików na miejscu "
+                f"({len(verify_dirs)} katalogów)…")
+            for vi, vd in enumerate(verify_dirs, 1):
+                if cancel.is_set():
+                    break
+                chd_snap: dict[str, tuple] = {}
+                try:
+                    for row in idx.all_under(vd, physical_only=True):
+                        p_str = row["path"]
+                        if p_str.lower().endswith(".chd") and row["sha1"] and row["data_sha1"]:
+                            chd_snap[os.path.normcase(p_str)] = (
+                                p_str, row["sha1"], row["data_sha1"],
+                                row["deep_fail"], row["bad_container"],
+                                row["layout_ok"], row["cd_tracks"],
+                                row["cd_typed"],
+                            )
+                except Exception as _exc:
+                    log_suppressed('core.repair.repair_collection.chd_snap', _exc)
+                progress(vi, len(verify_dirs),
+                         f"weryfikacja na miejscu: {vd.name}")
+                st_v = idx.scan(vd, full=True, chd_prober=_vprober,
+                                cancel=cancel, log=log)
+                if chd_snap:
+                    for (_orig_p, old_sha1, old_data_sha1, old_df, old_bc,
+                         old_lo, old_ct, old_cty) in chd_snap.values():
+                        cur = idx.lookup(_orig_p)
+                        if cur is not None and cur["sha1"] == old_sha1 and not cur["data_sha1"]:
+                            idx._db.execute(
+                                "UPDATE files SET data_sha1=?, deep_fail=?, "
+                                "bad_container=?, layout_ok=?, cd_tracks=?, "
+                                "cd_typed=? WHERE path=?",
+                                (old_data_sha1, old_df, old_bc, old_lo,
+                                 old_ct, old_cty, cur["path"]),
+                            )
+                    idx._db.commit()
+                log(f"   zweryfikowano {vd.name}: {st_v.summary()}")
+            if cancel.is_set():
+                from .rebuild_helpers import RebuildStats
+                st_cancel = RebuildStats()
+                st_cancel.cancelled = True
+                log("PRZERWANO w trakcie pełnej weryfikacji na miejscu.")
+                return st_cancel
     try:
         from .translations import TranslationStore
         _tsub = TranslationStore(

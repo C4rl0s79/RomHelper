@@ -131,9 +131,9 @@ class Settings:
     ramdisk_size_gb: int = 40
     ramdisk_letter: str = "R"
     # Przy starcie proś o podniesienie CAŁEGO programu do administratora (UAC).
-    # DOMYŚLNIE WŁĄCZONE: symlinki (używane stale) wymagają admina, gdy tryb
-    # dewelopera Windows jest wyłączony. Bez admina RAM-dysk ImDisk i tak da się
-    # utworzyć (osobny prompt UAC), ale symlinki nie powstaną.
+    # DOMYŚLNIE WŁĄCZONE: jeden prompt UAC przy starcie daje jednocześnie
+    # symlinki (gdy tryb dewelopera Windows jest wyłączony) i RAM-dysk ImDisk
+    # bez osobnego UAC. Odmowa UAC pozwala pracować dalej bez admina.
     auto_elevate: bool = True
     # Opcje naprawy Kombajnu (checkboxy w pasku) — trwałe między sesjami.
     fix_clean: bool = False          # nieznane → ToSort

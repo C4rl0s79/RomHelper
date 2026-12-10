@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ROM Helper (chd_buddy v0.7.10) — Infografika architektoniczna i funkcjonalna</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --card-alt: #162033;
+    --border: #334155;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --ok-bg: #14532d;
+    --cond: #f59e0b;
+    --cond-bg: #78350f;
+    --part: #a855f7;
+    --part-bg: #581c87;
+    --err: #ef4444;
+    --err-bg: #7f1d1d;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  header {
+    background: linear-gradient(135deg, #1e293b, #0f172a);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px 26px;
+    margin-bottom: 22px;
+  }
+  header h1 { margin: 0 0 6px; font-size: 26px; color: #f8fafc; }
+  header p { margin: 0; color: var(--muted); font-size: 14px; }
+  .meta {
+    display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px;
+  }
+  .pill {
+    background: #0f172a; border: 1px solid var(--border);
+    border-radius: 999px; padding: 3px 12px; font-size: 12px;
+    font-family: var(--mono); color: var(--accent);
+  }
+  section {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 22px;
+    margin-bottom: 20px;
+  }
+  section h2 {
+    margin: 0 0 6px; font-size: 18px; color: #f8fafc;
+    border-bottom: 1px solid var(--border); padding-bottom: 8px;
+  }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+  svg { width: 100%; height: auto; display: block; }
+  .svg-box {
+    background: var(--card-alt);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    overflow-x: auto;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 16px;
+  }
+  .mini-card {
+    background: var(--card-alt);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .mini-card h3 { margin: 0 0 8px; font-size: 15px; color: var(--accent); }
+  .mini-card ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text); }
+  .mini-card li { margin-bottom: 5px; }
+  code {
+    font-family: var(--mono); font-size: 12px;
+    background: #0f172a; padding: 1px 5px; border-radius: 4px; color: #7dd3fc;
+  }
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;
+  }
+  .badge {
+    display: inline-block; font-size: 11px; font-weight: 700;
+    padding: 2px 8px; border-radius: 6px; letter-spacing: 0.2px;
+    white-space: nowrap;
+  }
+  .b-ok { background: var(--ok-bg); color: #86efac; border: 1px solid var(--ok); }
+  .b-cond { background: var(--cond-bg); color: #fde68a; border: 1px solid var(--cond); }
+  .b-part { background: var(--part-bg); color: #e9d5ff; border: 1px solid var(--part); }
+  .b-err { background: var(--err-bg); color: #fecaca; border: 1px solid var(--err); }
+  table {
+    width: 100%; border-collapse: collapse; font-size: 13px;
+  }
+  th, td {
+    text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th { color: var(--muted); font-weight: 600; background: var(--card-alt); }
+  footer {
+    text-align: center; color: var(--muted); font-size: 12px; margin-top: 16px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>ROM Helper (<code>chd_buddy</code> v0.7.10) — Przegląd architektury i działania</h1>
+    <p>Audyt statyczny projektu: wejścia, start, powiązania modułów, główny przepływ naprawy kolekcji, zapisy danych, integracje zewnętrzne i stan gotowości funkcji.</p>
+    <div class="meta">
+      <span class="pill">Commit: ba935af</span>
+      <span class="pill">Data: 2026-12-10</span>
+      <span class="pill">Python 3.11+ / PySide6 / SQLite WAL</span>
+      <span class="pill">Analiza statyczna (bez uruchamiania)</span>
+    </div>
+  </header>
+
+  <!-- 1. WEJŚCIE -> WYNIK -->
+  <section>
+    <h2>1. Co użytkownik podaje na wejściu i jaki wynik otrzymuje</h2>
+    <p class="sub">Ogólny kontrakt programu dla kolekcji ROM-ów i obrazów płyt (model RomVault + natywne CHD/RVZ/TorrentZip + hardlinki).</p>
+    <div class="svg-box">
+      <svg viewBox="0 0 1120 230" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+          </marker>
+        </defs>
+        <!-- WEJŚCIE -->
+        <rect x="15" y="20" width="290" height="190" rx="10" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+        <text x="30" y="45" fill="#38bdf8" font-size="14" font-weight="700">WEJŚCIE UŻYTKOWNIKA</text>
+        <text x="30" y="72" fill="#e2e8f0" font-size="12">• Katalog DAT-ów (dat_root): Redump, No-Intro, 1G1R, MAME</text>
+        <text x="30" y="94" fill="#e2e8f0" font-size="12">• Katalog ROM-ów (rom_root) — lokalny lub NAS/SMB</text>
+        <text x="30" y="116" fill="#e2e8f0" font-size="12">• ToSort (tosort_dir + tosort_extra) + ToSort/cues</text>
+        <text x="30" y="138" fill="#e2e8f0" font-size="12">• Opcjonalnie: emulators_dir, bios_dir, klucze API</text>
+        <text x="30" y="160" fill="#94a3b8" font-size="11">• Reguły użytkownika: _reguly.json, _priorytet.txt,</text>
+        <text x="30" y="176" fill="#94a3b8" font-size="11">  _kolejnosc.json, chd_buddy_settings.json</text>
+
+        <!-- STRZAŁKA 1 -->
+        <line x1="305" y1="115" x2="395" y2="115" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr)"/>
+        <text x="350" y="103" text-anchor="middle" fill="#7dd3fc" font-size="11">skanuje i</text>
+        <text x="350" y="132" text-anchor="middle" fill="#7dd3fc" font-size="11">dopasowuje</text>
+
+        <!-- SILNIK -->
+        <rect x="400" y="20" width="310" height="190" rx="10" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+        <text x="418" y="45" fill="#86efac" font-size="14" font-weight="700">SILNIK ROM HELPER (chd_buddy)</text>
+        <text x="418" y="72" fill="#e2e8f0" font-size="12">1. FileIndex (SQLite WAL) — sumy CRC32/MD5/SHA-1</text>
+        <text x="418" y="94" fill="#e2e8f0" font-size="12">2. DatStore + DirRules + Matcher (dopasowanie w RAM)</text>
+        <text x="418" y="116" fill="#e2e8f0" font-size="12">3. repair_collection() — plan (dry_run) i 2-etapowa naprawa</text>
+        <text x="418" y="138" fill="#e2e8f0" font-size="12">4. Konwersja: TorrentZip / CHD (chdman) / RVZ (DolphinTool)</text>
+        <text x="418" y="160" fill="#e2e8f0" font-size="12">5. Ochrona: RAM-dysk (ImDisk / /dev/shm), netguard (NAS)</text>
+        <text x="418" y="182" fill="#94a3b8" font-size="11">6. Narzędzia: BIOS, ikony .ico, skróty, .m3u, aktualizacje</text>
+
+        <!-- STRZAŁKA 2 -->
+        <line x1="710" y1="115" x2="800" y2="115" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr)"/>
+        <text x="755" y="103" text-anchor="middle" fill="#7dd3fc" font-size="11">zapisuje i</text>
+        <text x="755" y="132" text-anchor="middle" fill="#7dd3fc" font-size="11">weryfikuje</text>
+
+        <!-- WYNIK -->
+        <rect x="805" y="20" width="300" height="190" rx="10" fill="#0f172a" stroke="#a855f7" stroke-width="1.5"/>
+        <text x="822" y="45" fill="#e9d5ff" font-size="14" font-weight="700">WYNIK DLA UŻYTKOWNIKA</text>
+        <text x="822" y="72" fill="#e2e8f0" font-size="12">• Raport kompletności (drzewo GUI / CSV / listy .txt)</text>
+        <text x="822" y="94" fill="#e2e8f0" font-size="12">• Uporządkowane gry o kanonicznych nazwach i formatach</text>
+        <text x="822" y="116" fill="#e2e8f0" font-size="12">• 1 kopia fizyczna + hardlinki w podrzędnych DAT-ach</text>
+        <text x="822" y="138" fill="#e2e8f0" font-size="12">• Nieznane pliki przeniesione bezpiecznie do ToSort</text>
+        <text x="822" y="160" fill="#e2e8f0" font-size="12">• Dodatki: .m3u, .ico, .lnk/.desktop, BIOS-y, emulatory</text>
+        <text x="822" y="182" fill="#94a3b8" font-size="11">• Logi operacji (logs/*.log) i trwały indeks SQLite</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- 2. START I ARCHITEKTURA MODUŁÓW -->
+  <section>
+    <h2>2. Start programu i architektura najważniejszych modułów</h2>
+    <p class="sub">Dwie ścieżki wejścia (GUI przez <code>chd_buddy/main.py</code> i CLI przez <code>chd_buddy/cli.py</code>) współdzielące 44 moduły warstwy <code>core/</code>.</p>
+    <div class="svg-box">
+      <svg viewBox="0 0 1120 350" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+          </marker>
+          <marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#22c55e"/>
+          </marker>
+        </defs>
+
+        <!-- START GUI -->
+        <rect x="15" y="15" width="230" height="115" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+        <text x="28" y="37" fill="#38bdf8" font-size="13" font-weight="700">Start GUI (main.py / suite.py)</text>
+        <text x="28" y="56" fill="#e2e8f0" font-size="11">1. _install_crash_handlers()</text>
+        <text x="28" y="72" fill="#e2e8f0" font-size="11">2. _sweep_stale_mei() [tylko .exe]</text>
+        <text x="28" y="88" fill="#e2e8f0" font-size="11">3. Settings.load() + i18n.set_language()</text>
+        <text x="28" y="104" fill="#fde68a" font-size="11">4. _maybe_elevate() [UAC Windows]</text>
+        <text x="28" y="120" fill="#e2e8f0" font-size="11">5. QApplication → SuiteWindow</text>
+
+        <!-- START CLI -->
+        <rect x="15" y="155" width="230" height="90" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.5"/>
+        <text x="28" y="177" fill="#fde68a" font-size="13" font-weight="700">Start CLI (cli.py:main)</text>
+        <text x="28" y="196" fill="#e2e8f0" font-size="11">13 podkomend argparse:</text>
+        <text x="28" y="212" fill="#94a3b8" font-size="10.5">info, audit, fix, convert, index, dupes,</text>
+        <text x="28" y="227" fill="#94a3b8" font-size="10.5">mirror, report, rebuild, bios, update,</text>
+        <text x="28" y="240" fill="#94a3b8" font-size="10.5">m3u, icons, shortcuts</text>
+
+        <!-- WARSTWA UI -->
+        <rect x="315" y="15" width="250" height="150" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+        <text x="328" y="37" fill="#38bdf8" font-size="13" font-weight="700">Warstwa GUI (chd_buddy/ui/)</text>
+        <text x="328" y="57" fill="#e2e8f0" font-size="11">• SuiteWindow (suite_window.py)</text>
+        <text x="328" y="73" fill="#94a3b8" font-size="10.5">  Zakładka Kolekcja (DAT), menu, log</text>
+        <text x="328" y="90" fill="#e2e8f0" font-size="11">• ToolsTabsMixin (tabs_tools.py)</text>
+        <text x="328" y="106" fill="#94a3b8" font-size="10.5">  Indeks, Ikony/skróty, BIOS, Aktualizacje</text>
+        <text x="328" y="123" fill="#e2e8f0" font-size="11">• FnWorker + ProgressDialog (QThreadPool)</text>
+        <text x="328" y="140" fill="#e2e8f0" font-size="11">• MainWindow (main_window.py — CHD)</text>
+        <text x="328" y="156" fill="#94a3b8" font-size="10.5">  Dialogi: Hierarchy, DatSettings, IconPick</text>
+
+        <!-- STRZAŁKA GUI -> UI -->
+        <line x1="245" y1="72" x2="313" y2="72" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr2)"/>
+        <text x="279" y="64" text-anchor="middle" fill="#7dd3fc" font-size="10">tworzy okno</text>
+
+        <!-- WARSTWA CORE: KOLEKCJA -->
+        <rect x="640" y="15" width="225" height="150" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+        <text x="652" y="37" fill="#86efac" font-size="13" font-weight="700">Core: Indeks i DAT</text>
+        <text x="652" y="57" fill="#e2e8f0" font-size="11">• fileindex.py + fileindex_scan.py</text>
+        <text x="652" y="74" fill="#e2e8f0" font-size="11">• datfile.py + datstore.py</text>
+        <text x="652" y="91" fill="#e2e8f0" font-size="11">• cachedb.py + snapshot.py</text>
+        <text x="652" y="108" fill="#e2e8f0" font-size="11">• dirrules.py + hierarchy.py</text>
+        <text x="652" y="125" fill="#e2e8f0" font-size="11">• matcher.py + mamesets.py</text>
+        <text x="652" y="142" fill="#e2e8f0" font-size="11">• frontend.py + viewdata.py</text>
+
+        <!-- WARSTWA CORE: NAPRAWA I CHD -->
+        <rect x="885" y="15" width="220" height="150" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+        <text x="897" y="37" fill="#86efac" font-size="13" font-weight="700">Core: Naprawa i CHD</text>
+        <text x="897" y="57" fill="#e2e8f0" font-size="11">• repair.py (2-etapowy orkiestrator)</text>
+        <text x="897" y="74" fill="#e2e8f0" font-size="11">• rebuilder.py + rebuild_cleanup.py</text>
+        <text x="897" y="91" fill="#e2e8f0" font-size="11">• convert.py + convert_pipeline.py</text>
+        <text x="897" y="108" fill="#e2e8f0" font-size="11">• torrentzip.py (chd_zlib1.dll)</text>
+        <text x="897" y="125" fill="#e2e8f0" font-size="11">• chdman.py + fixer.py + chdrebuild.py</text>
+        <text x="897" y="142" fill="#e2e8f0" font-size="11">• linker.py + prune.py + deepcheck.py</text>
+
+        <!-- WARSTWA CORE: INFRASTRUKTURA + DODATKI -->
+        <rect x="315" y="195" width="380" height="135" rx="8" fill="#1e293b" stroke="#a855f7" stroke-width="1.5"/>
+        <text x="328" y="217" fill="#e9d5ff" font-size="13" font-weight="700">Core: Infrastruktura i niezawodność</text>
+        <text x="328" y="237" fill="#e2e8f0" font-size="11">• settings.py (portable JSON) + db.py (SQLite WAL + shutdown)</text>
+        <text x="328" y="254" fill="#e2e8f0" font-size="11">• ramdisk.py (ImDisk / /dev/shm) + scratch.py + diskbudget.py</text>
+        <text x="328" y="271" fill="#e2e8f0" font-size="11">• netguard.py (pauza przy zaniku NAS) + watchdog.py (20 s)</text>
+        <text x="328" y="288" fill="#e2e8f0" font-size="11">• fileops.py (zapis atomowy) + paths.py (ochrona ToSort/cues)</text>
+        <text x="328" y="305" fill="#e2e8f0" font-size="11">• storage.py (NAS/SSD/HDD) + gcpause.py + i18n.py (PL/EN)</text>
+
+        <rect x="720" y="195" width="385" height="135" rx="8" fill="#1e293b" stroke="#f59e0b" stroke-width="1.5"/>
+        <text x="732" y="217" fill="#fde68a" font-size="13" font-weight="700">Core: Dodatki i integracje</text>
+        <text x="732" y="237" fill="#e2e8f0" font-size="11">• icons.py (Libretro, SGDB, IGDB, TheGamesDB → .ico)</text>
+        <text x="732" y="254" fill="#e2e8f0" font-size="11">• shortcuts.py (.lnk PowerShell/COM lub .desktop / Flatpak)</text>
+        <text x="732" y="271" fill="#e2e8f0" font-size="11">• playlists.py (generowanie .m3u dla gier multi-disc)</text>
+        <text x="732" y="288" fill="#e2e8f0" font-size="11">• bios.py (skan MD5 + instalacja wg bios_manifest.json)</text>
+        <text x="732" y="305" fill="#e2e8f0" font-size="11">• updater.py (GitHub/Dolphin/Buildbot/Eden) + translations.py + update_game.py</text>
+
+        <!-- STRZAŁKI POŁĄCZEŃ -->
+        <line x1="565" y1="65" x2="638" y2="65" stroke="#22c55e" stroke-width="2" marker-end="url(#arr-g)"/>
+        <text x="601" y="57" text-anchor="middle" fill="#86efac" font-size="10">skan/raport</text>
+        <line x1="865" y1="90" x2="883" y2="90" stroke="#22c55e" stroke-width="2" marker-end="url(#arr-g)"/>
+        <line x1="245" y1="205" x2="313" y2="235" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arr2)"/>
+        <text x="275" y="203" text-anchor="middle" fill="#7dd3fc" font-size="10">woła core</text>
+        <line x1="440" y1="165" x2="440" y2="193" stroke="#38bdf8" stroke-width="1.6" marker-end="url(#arr2)"/>
+        <line x1="565" y1="130" x2="720" y2="225" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr2)"/>
+        <text x="645" y="183" text-anchor="middle" fill="#7dd3fc" font-size="10">zakładki narzędzi</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- 3. GŁÓWNY PRZEPŁYW -->
+  <section>
+    <h2>3. Główny przepływ: od akcji użytkownika do naprawionej kolekcji</h2>
+    <p class="sub">Przepływ na zakładce <strong>Kolekcja (DAT)</strong>: <code>SuiteWindow._collection_report</code> → <code>SuiteWindow._collection_fix</code> → <code>core/repair.py:repair_collection</code>.</p>
+    <div class="svg-box">
+      <svg viewBox="0 0 1120 260" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+          </marker>
+        </defs>
+
+        <!-- KROK 1 -->
+        <rect x="10" y="25" width="185" height="125" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+        <text x="22" y="47" fill="#38bdf8" font-size="12" font-weight="700">1. Skanuj i raportuj</text>
+        <text x="22" y="66" fill="#e2e8f0" font-size="11">DatStore.discover()</text>
+        <text x="22" y="82" fill="#e2e8f0" font-size="11">DirRules + stray_dirs</text>
+        <text x="22" y="98" fill="#e2e8f0" font-size="11">FileIndex.scan() [NAS/SSD]</text>
+        <text x="22" y="114" fill="#e2e8f0" font-size="11">_deep_probe_gui() [CHD]</text>
+        <text x="22" y="130" fill="#94a3b8" font-size="10.5">→ chd_buddy_index.sqlite3</text>
+
+        <line x1="195" y1="88" x2="233" y2="88" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr3)"/>
+        <text x="214" y="78" text-anchor="middle" fill="#7dd3fc" font-size="9.5">sumy</text>
+
+        <!-- KROK 2 -->
+        <rect x="235" y="25" width="185" height="125" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+        <text x="247" y="47" fill="#38bdf8" font-size="12" font-weight="700">2. Dopasowanie (RAM)</text>
+        <text x="247" y="66" fill="#e2e8f0" font-size="11">idx.build_match_cache()</text>
+        <text x="247" y="82" fill="#e2e8f0" font-size="11">match_reports() [matcher]</text>
+        <text x="247" y="98" fill="#e2e8f0" font-size="11">Uwzględnia translations.json</text>
+        <text x="247" y="114" fill="#e2e8f0" font-size="11">prepare_view() → snapshot</text>
+        <text x="247" y="130" fill="#94a3b8" font-size="10.5">→ drzewo DAT (kolory)</text>
+
+        <line x1="420" y1="88" x2="458" y2="88" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr3)"/>
+        <text x="439" y="78" text-anchor="middle" fill="#7dd3fc" font-size="9.5">przepis</text>
+
+        <!-- KROK 3 -->
+        <rect x="460" y="25" width="195" height="125" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+        <text x="472" y="47" fill="#86efac" font-size="12" font-weight="700">3. Etap 1/2 (szybki)</text>
+        <text x="472" y="66" fill="#e2e8f0" font-size="11">repair_collection()</text>
+        <text x="472" y="82" fill="#e2e8f0" font-size="11">Rebuilder (defer_slow=True):</text>
+        <text x="472" y="98" fill="#e2e8f0" font-size="11">• przeniesienia i rename</text>
+        <text x="472" y="114" fill="#e2e8f0" font-size="11">• hardlinki dziecko→rodzic</text>
+        <text x="472" y="130" fill="#e2e8f0" font-size="11">• czyszczenie ToSort (.cue)</text>
+
+        <line x1="655" y1="88" x2="693" y2="88" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr3)"/>
+        <text x="674" y="78" text-anchor="middle" fill="#7dd3fc" font-size="9.5">re-match</text>
+
+        <!-- KROK 4 -->
+        <rect x="695" y="25" width="215" height="125" rx="8" fill="#1e293b" stroke="#f59e0b" stroke-width="1.5"/>
+        <text x="707" y="47" fill="#fde68a" font-size="12" font-weight="700">4. Etap 2/2 (wolny, per DAT)</text>
+        <text x="707" y="66" fill="#e2e8f0" font-size="11">convert_from_source() [RAM-dysk]</text>
+        <text x="707" y="82" fill="#e2e8f0" font-size="11">• TorrentZip / CHD / RVZ</text>
+        <text x="707" y="98" fill="#e2e8f0" font-size="11">• weryfikacja SHA-1 / round-trip</text>
+        <text x="707" y="114" fill="#e2e8f0" font-size="11">rebuild_bad_chds() [cues]</text>
+        <text x="707" y="130" fill="#e2e8f0" font-size="11">clean → ToSort + dedup + prune</text>
+
+        <line x1="910" y1="88" x2="948" y2="88" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr3)"/>
+        <text x="929" y="78" text-anchor="middle" fill="#7dd3fc" font-size="9.5">zapis</text>
+
+        <!-- KROK 5 -->
+        <rect x="950" y="25" width="160" height="125" rx="8" fill="#0f172a" stroke="#a855f7" stroke-width="1.5"/>
+        <text x="962" y="47" fill="#e9d5ff" font-size="12" font-weight="700">5. Rezultat</text>
+        <text x="962" y="68" fill="#e2e8f0" font-size="11">• Liczby na żywo (GUI)</text>
+        <text x="962" y="86" fill="#e2e8f0" font-size="11">• Indeks aktualny</text>
+        <text x="962" y="104" fill="#e2e8f0" font-size="11">• Snapshot zapisany</text>
+        <text x="962" y="122" fill="#e2e8f0" font-size="11">• Log w logs/*.log</text>
+
+        <!-- PASEK OCHRONY NA DOLE -->
+        <rect x="10" y="175" width="1100" height="68" rx="8" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+        <text x="26" y="198" fill="#7dd3fc" font-size="12" font-weight="700">Mechanizmy ochronne działające równolegle przez cały przepływ:</text>
+        <text x="26" y="218" fill="#e2e8f0" font-size="11">• dry=True („Znajdź naprawy”) — pełny plan bez dotykania dysku   • missing_roots / rules.fatal — bezpiecznik przed startem   • paths.protect() — ToSort/cues tylko do odczytu</text>
+        <text x="26" y="234" fill="#94a3b8" font-size="11">• netguard — pauza i auto-wznowienie przy zaniku NAS (SMB)   • cancel_event — bezpieczne przerwanie i wznowienie   • StallWatch (20 s) — wykrywanie zacięć</text>
+      </svg>
+    </div>
+  </section>
+
+  <!-- 4. DANE I INTEGRACJE -->
+  <section>
+    <h2>4. Gdzie program czyta/zapisuje dane i z czym się komunikuje</h2>
+    <p class="sub">Przenośna konfiguracja obok aplikacji, bazy SQLite w trybie WAL, modyfikowane katalogi użytkownika oraz zewnętrzne narzędzia i API.</p>
+    <div class="grid-2">
+      <div class="mini-card">
+        <h3>Pliki lokalne (obok programu / .exe)</h3>
+        <ul>
+          <li><code>chd_buddy_settings.json</code> — ustawienia i klucze API (otwarty tekst, zapis atomowy + <code>.bak</code>).</li>
+          <li><code>chd_buddy_index.sqlite3</code> — indeks plików i członków archiwów (SQLite WAL).</li>
+          <li><code>chd_buddy_cache.sqlite3</code> — cache DAT-ów, stany raportów i snapshot startowy (JSON + zlib).</li>
+          <li><code>bios_manifest.json</code>, <code>emu_versions.json</code> — manifest BIOS i wersje emulatorów.</li>
+          <li><code>logs/*.log</code>, <code>logs/{have,do_naprawy,brak}_*.txt</code>, <code>chd_buddy_crash.log</code>.</li>
+        </ul>
+      </div>
+      <div class="mini-card">
+        <h3>Miejsca modyfikacji plików użytkownika</h3>
+        <ul>
+          <li><code>rom_root</code> — przenoszenie, rename, wypakowania, hardlinki/symlinki, konwersje, <code>translations.json</code>, <code>.m3u</code>, <code>icons/</code>, <code>shortcuts/</code>.</li>
+          <li><code>ToSort</code> — nieznane pliki, oryginały tłumaczeń (<code>translated/</code>), kasowanie duplikatów i osieroconych <code>.cue</code> (chronione: <code>ToSort/cues</code>).</li>
+          <li><code>dat_root</code> — <code>_reguly.json</code>, <code>_priorytet.txt</code>, <code>_kolejnosc.json</code> oraz edycja pliku <code>.dat</code> (+ <code>.bak</code>) przy <em>Aktualizuj z nowszej wersji</em>.</li>
+          <li><code>emulators_dir</code> — instalacja BIOS-ów i nadpisywanie plików podczas aktualizacji.</li>
+        </ul>
+      </div>
+      <div class="mini-card">
+        <h3>Uruchamiane procesy zewnętrzne</h3>
+        <ul>
+          <li><code>chdman</code> (MAME) — <code>info</code>, <code>verify</code>, <code>create*</code>, <code>extract*</code>, <code>copy</code>.</li>
+          <li><code>DolphinTool</code> — konwersja i weryfikacja <code>.rvz</code> (GameCube/Wii).</li>
+          <li><code>imdisk.exe</code> + <code>powershell</code> (Windows) / <code>/dev/shm</code> (Linux) — RAM-dysk.</li>
+          <li><code>powershell</code> + <code>WScript.Shell</code> — skróty <code>.lnk</code> (Windows); <code>flatpak</code> (Linux).</li>
+          <li><code>7z</code> / <code>7zz</code> / <code>7za</code> — rozpakowywanie aktualizacji emulatorów <code>.7z</code>/SFX.</li>
+        </ul>
+      </div>
+      <div class="mini-card">
+        <h3>Połączenia sieciowe HTTP/HTTPS (tylko na żądanie)</h3>
+        <ul>
+          <li><strong>Libretro Thumbnails</strong> (<code>raw.githubusercontent.com</code>, <code>api.github.com</code>) — okładki bez klucza.</li>
+          <li><strong>SteamGridDB</strong> (<code>steamgriddb.com/api/v2</code>) — klucz <code>sgdb_api_key</code>.</li>
+          <li><strong>IGDB / Twitch</strong> (<code>id.twitch.tv</code>, <code>api.igdb.com/v4</code>) i <strong>TheGamesDB</strong> (<code>api.thegamesdb.net</code>) — tylko w <code>IconPickDialog</code>.</li>
+          <li><strong>Aktualizator emulatorów</strong>: GitHub Releases (opcjonalnie <code>GITHUB_TOKEN</code>), <code>dl.dolphin-emu.org</code>, <code>buildbot.libretro.com</code>, <code>git.eden-emu.dev</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. STAN FUNKCJI -->
+  <section>
+    <h2>5. Stan najważniejszych funkcji (ocena statyczna)</h2>
+    <div class="legend">
+      <span class="badge b-ok">GOTOWE W KODZIE</span>
+      <span class="badge b-cond">WARUNKOWE (narzędzie / OS / API)</span>
+      <span class="badge b-part">CZĘŚCIOWE / OGRANICZONE</span>
+      <span class="badge b-err">BŁĄD LUB NIEPODŁĄCZONE</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 24%;">Funkcja / obszar</th>
+          <th style="width: 19%;">Status</th>
+          <th>Szczegóły i moduły</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Skan, indeks SQLite, raport DAT i snapshot</strong></td>
+          <td><span class="badge b-ok">GOTOWE W KODZIE</span></td>
+          <td><code>fileindex.py</code>, <code>datstore.py</code>, <code>matcher.py</code>, <code>cachedb.py</code>, <code>snapshot.py</code> — pełna ścieżka w GUI; w CLI <code>--scan-level full</code> nie włącza ekstrakcji CHD.</td>
+        </tr>
+        <tr>
+          <td><strong>Dwuetapowa naprawa kolekcji (GUI)</strong></td>
+          <td><span class="badge b-ok">GOTOWE W KODZIE</span></td>
+          <td><code>repair.py</code>, <code>rebuilder.py</code>, <code>convert.py</code>, <code>prune.py</code> — z podglądem <code>dry_run</code>, hardlinkami, RAM-dyskiem i <code>netguard</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Konwersja CHD / RVZ / TorrentZip i odbudowa CHD</strong></td>
+          <td><span class="badge b-cond">WARUNKOWE</span></td>
+          <td>Wymaga <code>chdman</code> (CHD), <code>DolphinTool</code> (RVZ) i paczek w <code>dat_root/cues</code>. TorrentZip używa <code>chd_zlib1.dll</code> (Windows) lub <code>libz.so.1</code> (Linux).</td>
+        </tr>
+        <tr>
+          <td><strong>Tłumaczenia fanowskie (podmiana / cofnięcie)</strong></td>
+          <td><span class="badge b-part">CZĘŚCIOWE</span></td>
+          <td><code>translations.py</code> + <code>suite_window.py</code> — zaimplementowane jako V1 wyłącznie dla gier jednoplikowych.</td>
+        </tr>
+        <tr>
+          <td><strong>CLI <code>rebuild</code> vs GUI <code>Napraw</code></strong></td>
+          <td><span class="badge b-part">CZĘŚCIOWE</span></td>
+          <td><code>cli.py:cmd_rebuild</code> woła bezpośrednio <code>Rebuilder.run()</code> zamiast <code>repair_collection()</code> (brak konwersji i odbudowy CHD).</td>
+        </tr>
+        <tr>
+          <td><strong>Aktualizator emulatorów</strong></td>
+          <td><span class="badge b-cond">WARUNKOWE</span></td>
+          <td><code>updater.py</code> — 20 emulatorów, ale wszystkie wzorce assetów są tylko dla Windows; wymaga <code>requests</code> i <code>7-Zip</code> dla <code>.7z</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Ikony <code>.ico</code>, skróty, <code>.m3u</code>, BIOS</strong></td>
+          <td><span class="badge b-cond">WARUNKOWE</span></td>
+          <td><code>icons.py</code> (Pillow; IGDB/TGDB tylko w <code>IconPickDialog</code>), <code>shortcuts.py</code> (<code>.lnk</code> / <code>.desktop</code>), <code>playlists.py</code>, <code>bios.py</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Wybór poziomu naprawy (<code>cmb_fix</code>)</strong></td>
+          <td><span class="badge b-err">NIEPODŁĄCZONE</span></td>
+          <td><code>suite_window.py:981-988</code> wyświetla listę <em>Szybki / Normalny / Pełny</em>, ale nigdy jej nie czyta; <code>levels.py:fix_verify_in_place</code> nie jest wołane.</td>
+        </tr>
+        <tr>
+          <td><strong>Auto-UAC (<code>relaunch_as_admin</code>) w <code>.exe</code></strong></td>
+          <td><span class="badge b-err">BŁĄD W KODZIE</span></td>
+          <td><code>elevate.py:98-102</code> przekazuje <code>-m chd_buddy.main</code> i <code>workdir=_MEIPASS</code> do <code>ROM Helper.exe</code>; domyślne <code>auto_elevate=True</code> przeczy <code>README.md</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Klasyczne narzędzie CHD (<code>MainWindow</code>)</strong></td>
+          <td><span class="badge b-err">BŁĄD W KODZIE</span></td>
+          <td><code>main_window.py:127-128</code> ustawia <code>QThreadPool.globalInstance().setMaxThreadCount(1)</code>, trwale spowalniając <code>SuiteWindow</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Weryfikacja uruchomieniowa (testy i <code>.exe</code>)</strong></td>
+          <td><span class="badge b-part">NIEPOTWIERDZONE</span></td>
+          <td>67 plików w <code>tests/</code> (w tym 58 nieśledzonych w git) — nie uruchamiano <code>pytest</code>, aplikacji ani zewnętrznych API podczas audytu.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    Wygenerowano statycznie na podstawie repozytorium <code>D:\git\chd_buddy</code> (commit <code>ba935af</code>, 2026-12-10). Pełny raport: <code>docs/analiza/RAPORT.md</code>.
+  </footer>
+</div>
+</body>
+</html>

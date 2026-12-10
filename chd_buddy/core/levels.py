@@ -53,7 +53,9 @@ SCAN_LEVEL_INFO = {
 }
 
 FIX_LEVEL_INFO = {
-    FixLevel.QUICK: ("Szybki", "Układa rozpoznane; wypakowanie po CRC+rozmiar."),
+    FixLevel.QUICK: ("Szybki", "Układa rozpoznane z indeksu (bez ponownego "
+                     "czytania plików na miejscu; weryfikacja SHA-1 przy "
+                     "wypakowaniu zachowana)."),
     FixLevel.NORMAL: ("Normalny (zalecany)", "Wypakowanie z pełną walidacją "
                       "SHA-1; CHD round-trip. Pliki na miejscu zaufane."),
     FixLevel.FULL: ("Pełny / weryfikuj", "Dodatkowo re-weryfikuje pliki już "

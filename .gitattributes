@@ -11,3 +11,4 @@
 *.sqlite3 binary
 *.pkl binary
 *.dll binary
+graphify-out/graph.json merge=graphify

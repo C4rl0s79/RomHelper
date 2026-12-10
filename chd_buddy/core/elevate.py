@@ -92,11 +92,17 @@ def relaunch_as_admin() -> bool:
     exe = sys.executable or ""
     if not exe:
         return False
-    # uruchamiamy modułowo, tak jak startuje GUI: pythonw -m chd_buddy.main
     # `--no-elevate` = twardy stop pętli: podniesiony proces już nie próbuje
     # podnosić się ponownie (poza kontrolą is_admin, na wszelki wypadek).
-    args = "-m chd_buddy.main --no-elevate"
-    workdir = str(Path(__file__).resolve().parents[2])
+    if getattr(sys, "frozen", False):
+        # build PyInstaller (ROM Helper.exe): bez `-m chd_buddy.main`,
+        # katalog roboczy obok .exe (nie w tymczasowym _MEIPASS).
+        args = "--no-elevate"
+        workdir = str(Path(exe).resolve().parent)
+    else:
+        # start ze źródeł: pythonw -m chd_buddy.main
+        args = "-m chd_buddy.main --no-elevate"
+        workdir = str(Path(__file__).resolve().parents[2])
     try:
         rc = ctypes.windll.shell32.ShellExecuteW(
             None, "runas", exe, args, workdir, 1)

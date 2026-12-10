@@ -1162,6 +1162,7 @@ class SuiteWindow(QMainWindow, ToolsTabsMixin):
         self.tabs.addTab(w, tr("Kolekcja (DAT)"))
 
         # pamięć raportu: id(DatEntry) -> DatReport (statusy per ROM)
+        self._entries: list = []
         self._reports_by_id: dict = {}
         # PRZEPIS: raporty z ostatniego skanu (naprawa z nich korzysta,
         # nie skanuje ponownie) + wynik ostatniego „Znajdź naprawy"
@@ -3050,12 +3051,16 @@ class SuiteWindow(QMainWindow, ToolsTabsMixin):
 
         # CAŁA FORMUŁA NAPRAWY żyje w core/repair.py (jedno miejsce, bez GUI —
         # da się ją puścić headless na całej kolekcji); okno tylko ją woła.
+        from ..core.levels import FixLevel
         from ..core.repair import RepairOptions
+        fix_level = self.cmb_fix.currentData()
+        if not isinstance(fix_level, FixLevel):
+            fix_level = FixLevel.NORMAL
         opts = RepairOptions(
             dats=dats, roms=roms, tosort=tosort, tosorts=list(tosorts),
             clean=clean, only_complete=only_complete, dedup=dedup,
             del_tosort=del_tosort, convert=convert, make_links=make_links,
-            dry=dry)
+            dry=dry, fix_level=fix_level)
 
         live = None
         if not dry:

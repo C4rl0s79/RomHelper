@@ -124,7 +124,9 @@ class MainWindow(QMainWindow):
     def __init__(self, settings: Settings):
         super().__init__()
         self.settings = settings
-        self.pool = QThreadPool.globalInstance()
+        # Osobna pula wątków dla klasycznego narzędzia CHD — nie zmieniamy
+        # globalInstance(), z której korzystają SuiteWindow i IconPickDialog.
+        self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)  # sekwencyjnie!
         self.cancel_event = threading.Event()
         self._running = False
@@ -506,3 +508,8 @@ class MainWindow(QMainWindow):
 
     def _log(self, msg: str) -> None:
         self.log.appendPlainText(msg)
+
+    def closeEvent(self, event) -> None:
+        self.cancel_event.set()
+        self.pool.waitForDone(3000)
+        super().closeEvent(event)

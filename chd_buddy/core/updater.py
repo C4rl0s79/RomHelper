@@ -137,14 +137,44 @@ def _download(session, url: str, dest: Path, log: LogCB) -> None:
                         f"({done >> 20} MB)")
 
 
-def _find_7z() -> Optional[str]:
+def _find_7z(configured: str = "") -> Optional[str]:
     # 7zz = oficjalny 7-Zip na Linuksie, 7za = p7zip-full (starsze dystrybucje)
-    for cand in ("7z", "7zz", "7za",
-                 r"C:\Program Files\7-Zip\7z.exe",
-                 r"C:\Program Files (x86)\7-Zip\7z.exe"):
-        if shutil.which(cand) or Path(cand).exists():
+    cands: list[str] = []
+    if configured:
+        cands.append(configured)
+    else:
+        try:
+            from .settings import Settings
+            cfg_path = (Settings.load().seven_zip_path or "").strip()
+            if cfg_path:
+                cands.append(cfg_path)
+        except Exception as _exc:
+            log_suppressed('core.updater._find_7z', _exc)
+    cands.extend((
+        "7z", "7zz", "7za",
+        r"C:\Program Files\7-Zip\7z.exe",
+        r"C:\Program Files (x86)\7-Zip\7z.exe",
+    ))
+    for cand in cands:
+        if Path(cand).is_file():
             return cand
+        resolved = shutil.which(cand)
+        if resolved and Path(resolved).is_file():
+            return resolved
     return None
+
+
+def _safe_extract_zip(archive: Path, dest: Path) -> None:
+    """Rozpakowuje ZIP z ochroną przed Zip Slip (wyjściem ścieżki poza `dest`)."""
+    base = dest.resolve()
+    with zipfile.ZipFile(archive) as z:
+        for info in z.infolist():
+            member_path = (base / info.filename).resolve()
+            if member_path != base and base not in member_path.parents:
+                raise ValueError(
+                    f"Niebezpieczna ścieżka w archiwum ZIP (Zip Slip): {info.filename}"
+                )
+        z.extractall(base)
 
 
 def _extract(archive: Path, target: Path, strip_root: bool = False,
@@ -154,8 +184,7 @@ def _extract(archive: Path, target: Path, strip_root: bool = False,
     tmp = Path(tempfile.mkdtemp(prefix="chdbuddy_upd_"))
     try:
         if archive.suffix.lower() == ".zip":
-            with zipfile.ZipFile(archive) as z:
-                z.extractall(tmp)
+            _safe_extract_zip(archive, tmp)
         else:  # .7z / SFX .exe
             sevenzip = _find_7z()
             if not sevenzip:
@@ -357,8 +386,7 @@ def _handle_retroarch(key, cfg, emu_root, versions, check_only, force, log,
                         with open(arch, "wb") as f:
                             for chunk in r.iter_content(chunk_size=1 << 20):
                                 f.write(chunk)
-                    with zipfile.ZipFile(arch) as z:
-                        z.extractall(cores_dir)
+                    _safe_extract_zip(arch, cores_dir)
                 ok += 1
                 log(f"      + {name} ({i + 1}/{len(cores)})")
             except Exception as e:
@@ -385,6 +413,10 @@ def run_updates(emu_root: Path, keys: Optional[list[str]] = None, *,
     """Sprawdza/aktualizuje emulatory. Zwraca (liczba_zmian, dostępne),
     gdzie dostępne = {key: (wersja_dostępna, jest_aktualizacja)}."""
     emu_root = Path(emu_root)
+    if os.name != "nt":
+        log("Aktualizator emulatorów obsługuje obecnie wyłącznie binarki Windows "
+            "(na Linuksie aktualizuj emulatory przez menedżer pakietów/Flatpak).")
+        return 0, {}
     keys = keys or list(EMULATORS_UPDATE)
     versions = load_versions()
     available: dict[str, tuple[str, bool]] = {}

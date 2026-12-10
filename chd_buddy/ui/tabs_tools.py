@@ -155,7 +155,8 @@ class ToolsTabsMixin:
         def done(res) -> None:
             n, wasted = res
             self._log(f"Duplikatów: {n} grup, do odzyskania "
-                      f"{wasted / 2**30:.2f} GiB (Dedup zastąpi je symlinkami).")
+                      f"{wasted / 2**30:.2f} GiB (Naprawa na zakładce Kolekcja "
+                      f"zastąpi je hardlinkami wg hierarchii DAT-ów).")
 
         self._run(job, done)
 

@@ -5,7 +5,6 @@ Można uruchomić na dwa sposoby:
   * bezpośrednio plikiem:    py main.py     (obsłużone bootstrapem niżej)
 """
 from __future__ import annotations
-from .core.diag import log_suppressed
 
 import os
 import sys
@@ -13,8 +12,6 @@ import sys
 if __package__ in (None, ""):
     # Uruchomiono plik bezpośrednio (np. `py main.py`) — brak kontekstu pakietu.
     # Dokładamy katalog nadrzędny do sys.path i przeładowujemy jako pakiet.
-    import os
-
     _pkg_dir = os.path.dirname(os.path.abspath(__file__))
     _root = os.path.dirname(_pkg_dir)
     if _root not in sys.path:
@@ -22,6 +19,8 @@ if __package__ in (None, ""):
     from chd_buddy.main import main  # import absolutny
 
     raise SystemExit(main())
+
+from .core.diag import log_suppressed  # noqa: E402
 
 
 def _crash_log_path() -> "os.PathLike | str":
