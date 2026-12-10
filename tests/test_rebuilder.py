@@ -1753,16 +1753,18 @@ def test_per_dir_defer_global_then_finalize_dedups(tmp_path: Path):
               / "Super Boy III.sms")
     child = (rom_root / "1G1R" / "Sega - Master System - Mark III (1G1R)"
              / "Super Boy III.sms")
+    from chd_buddy.core.linker import same_file
     # PO fazie per-katalog: OBIE fizyczne — brak jeszcze dedupu (odroczony)
     assert parent.is_file() and not is_link(parent)
-    assert child.is_file() and not is_link(child), \
+    assert child.is_file() and not is_link(child) and not same_file(child, parent), \
         "dziecko zdedupowane w fazie per-katalog — dedup miał być odroczony"
 
     rb.finalize_global(done, dedup_roots=[rom_root],
                        rules=lambda e: rules.for_entry(e))
-    # DOPIERO teraz: rodzic fizyczny, dziecko → symlink
+    # DOPIERO teraz: rodzic fizyczny, dziecko → hardlink lub symlink do rodzica
     assert parent.is_file() and not is_link(parent)
-    assert is_link(child), "finalize_global nie zlinkowało dziecka do rodzica"
+    assert is_link(child) or same_file(child, parent), \
+        "finalize_global nie zlinkowało dziecka do rodzica"
     assert rb.stats.errors == 0
 
 

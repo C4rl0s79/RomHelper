@@ -21,7 +21,7 @@ from chd_buddy.core.snapshot import load_snapshot, save_snapshot, update_snapsho
 class TestDatCacheAndSnapshot(unittest.TestCase):
     def test_parse_cache_roundtrip_and_prune(self):
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
+            root = Path(td).resolve()
             dat_a = root / "a.dat"
             dat_b = root / "b.dat"
             dat_a.write_text("a", encoding="utf-8")
@@ -51,7 +51,7 @@ class TestDatCacheAndSnapshot(unittest.TestCase):
 
     def test_report_states_counts_and_stale(self):
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
+            root = Path(td).resolve()
             rc = root / "reports"
             dat_p = root / "sys.dat"
             dat_p.write_text("x", encoding="utf-8")
