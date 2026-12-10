@@ -168,12 +168,12 @@ def test_updater_extract_blocks_zip_slip(tmp_path: Path):
 
 def test_updater_run_updates_blocks_windows_downloads_on_linux(tmp_path: Path, monkeypatch):
     """FEAT-02: na nie-Windows run_updates nie pobiera binarek Windows."""
-    import os
-    from chd_buddy.core.updater import run_updates
+    from types import SimpleNamespace
+    from chd_buddy.core import updater as upd_mod
 
-    monkeypatch.setattr(os, "name", "posix")
+    monkeypatch.setattr(upd_mod, "os", SimpleNamespace(name="posix"))
     logs: list[str] = []
-    updated, avail = run_updates(tmp_path, ["pcsx2"], check_only=False, log=logs.append)
+    updated, avail = upd_mod.run_updates(tmp_path, ["pcsx2"], check_only=False, log=logs.append)
     assert updated == 0
     assert avail == {}
     assert any("Windows" in m for m in logs)

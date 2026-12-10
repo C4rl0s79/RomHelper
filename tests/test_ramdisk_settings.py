@@ -345,7 +345,6 @@ def test_auto_elevate_default_true():
 def test_relaunch_as_admin_frozen(tmp_path, monkeypatch):
     """Build PyInstaller (frozen=True): bez `-m chd_buddy.main`, workdir obok .exe."""
     import ctypes
-    import os
     import sys
     from types import SimpleNamespace
     import chd_buddy.core.elevate as el
@@ -354,7 +353,7 @@ def test_relaunch_as_admin_frozen(tmp_path, monkeypatch):
     calls: list = []
     fake_wd = SimpleNamespace(
         shell32=SimpleNamespace(ShellExecuteW=lambda *a: (calls.append(a), 42)[1]))
-    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(el, "os", SimpleNamespace(name="nt"))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", str(exe))
     monkeypatch.setattr(ctypes, "windll", fake_wd, raising=False)
@@ -372,7 +371,6 @@ def test_relaunch_as_admin_frozen(tmp_path, monkeypatch):
 def test_relaunch_as_admin_source(monkeypatch):
     """Start ze źródeł (frozen=False): `-m chd_buddy.main --no-elevate`, workdir = repo."""
     import ctypes
-    import os
     import sys
     from types import SimpleNamespace
     import chd_buddy.core.elevate as el
@@ -380,7 +378,7 @@ def test_relaunch_as_admin_source(monkeypatch):
     calls: list = []
     fake_wd = SimpleNamespace(
         shell32=SimpleNamespace(ShellExecuteW=lambda *a: (calls.append(a), 42)[1]))
-    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(el, "os", SimpleNamespace(name="nt"))
     monkeypatch.delattr(sys, "frozen", raising=False)
     monkeypatch.setattr(sys, "executable", r"C:\Python\pythonw.exe")
     monkeypatch.setattr(ctypes, "windll", fake_wd, raising=False)
@@ -397,17 +395,16 @@ def test_relaunch_as_admin_source(monkeypatch):
 def test_relaunch_as_admin_failures(monkeypatch):
     """Odmowa UAC (<=32), wyjątek, pusty executable i non-Windows zwracają False."""
     import ctypes
-    import os
     import sys
     from types import SimpleNamespace
     import chd_buddy.core.elevate as el
 
     # non-Windows
-    monkeypatch.setattr(os, "name", "posix")
+    monkeypatch.setattr(el, "os", SimpleNamespace(name="posix"))
     assert el.relaunch_as_admin() is False
 
     # pusty sys.executable
-    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(el, "os", SimpleNamespace(name="nt"))
     monkeypatch.setattr(sys, "executable", "")
     assert el.relaunch_as_admin() is False
 
