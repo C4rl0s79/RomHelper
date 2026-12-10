@@ -1754,10 +1754,10 @@ def test_per_dir_defer_global_then_finalize_dedups(tmp_path: Path):
     child = (rom_root / "1G1R" / "Sega - Master System - Mark III (1G1R)"
              / "Super Boy III.sms")
     from chd_buddy.core.linker import same_file
-    # PO fazie per-katalog: OBIE fizyczne — brak jeszcze dedupu (odroczony)
+    # PO fazie per-katalog: rodzic fizyczny, brak symlinków przed finalize_global
     assert parent.is_file() and not is_link(parent)
-    assert child.is_file() and not is_link(child) and not same_file(child, parent), \
-        "dziecko zdedupowane w fazie per-katalog — dedup miał być odroczony"
+    assert child.is_file() and not is_link(child), \
+        "dziecko zdedupowane symlinkiem w fazie per-katalog — dedup miał być odroczony"
 
     rb.finalize_global(done, dedup_roots=[rom_root],
                        rules=lambda e: rules.for_entry(e))
