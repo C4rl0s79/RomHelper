@@ -108,6 +108,8 @@ def test_preview_returns_current_state_for_gui(tmp_path):
 def test_mark_game_fixed_live_event_without_rematch():
     """Stan NA ŻYWO (jak RomVault): po udanej operacji ROM-y gry → HAVE,
     zdarzenie do okna; braki (MISSING) zostają; inne gry nietknięte."""
+    import pytest
+    pytest.importorskip("PySide6")
     from types import SimpleNamespace
     from chd_buddy.core.matcher import RomState
     from chd_buddy.core.rebuilder import Rebuilder

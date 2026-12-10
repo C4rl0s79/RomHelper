@@ -965,6 +965,8 @@ def test_dat_dialog_shows_auto_format_from_folder(tmp_path: Path):
     """Okno ustawień DAT-a MUSI mieć opcję 'auto' — inaczej format 'auto'
     z reguły katalogu spada na 'keep' (findData(-1)) i wygląda jakby się nie
     propagował."""
+    import pytest
+    pytest.importorskip("PySide6")
     from chd_buddy.ui.dat_settings_dialog import _FORMAT_LABELS
     keys = [k for k, _l in _FORMAT_LABELS]
     assert "auto" in keys, "combo formatu bez 'auto' — reguła katalogu przepada"

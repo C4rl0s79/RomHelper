@@ -3,7 +3,11 @@
 zachowując proporcję."""
 from __future__ import annotations
 
-from chd_buddy.ui.progress_dialog import ProgressDialog
+import pytest
+
+pytest.importorskip("PySide6")
+
+from chd_buddy.ui.progress_dialog import ProgressDialog  # noqa: E402
 
 _INT32_MAX = 2**31 - 1
 
